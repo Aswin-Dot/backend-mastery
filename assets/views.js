@@ -522,9 +522,11 @@ export function settingsView(store) {
       <div class="field">
         <div class="field__legend">Daily alert</div>
         <p class="field__note" style="margin-top:0">
-          The daily GitHub Action nudge currently only watches <strong>Backend Mastery</strong>'s
-          <code>progress.json</code>. This track syncs to GitHub (for backup and cross-device progress) but
-          doesn't get its own daily reminder yet.
+          Every morning at 07:00 IST the daily-plan workflow reads this track's
+          <code>${escapeHtml(store.remoteFile)}</code> and comments on the repo's <strong>Daily Plan</strong> issue
+          with the module that's due, labelled <em>${escapeHtml(store.track.title)}</em> and linked straight into it.
+          It stays quiet until you set a <strong>Day 1 date</strong> above and <strong>Sync</strong> once, so the
+          workflow can see it. The GitHub mobile app turns the comment into a push notification.
         </p>
       </div>
       <hr class="sep">` : `

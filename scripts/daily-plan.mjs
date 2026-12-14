@@ -14,6 +14,11 @@
  *   SITE_URL         optional — overrides the derived Pages URL
  *   DRY_RUN=1        print the comment instead of posting it
  *   TODAY            optional YYYY-MM-DD override, for testing
+ *   TRACK            optional track id from data/tracks.json (default: the
+ *                    track with no basePath, i.e. Backend Mastery). Each track
+ *                    reads its own outline + progress file and links into its
+ *                    own #/t/<id>/ routes. A non-default track stays quiet
+ *                    until a start date is set in its Settings.
  */
 
 import { readFileSync, existsSync } from "node:fs";
@@ -31,8 +36,24 @@ const token = process.env.GITHUB_TOKEN;
 const slug = process.env.GITHUB_REPOSITORY || "";
 const [owner, repo] = slug.split("/");
 
-const outline = JSON.parse(readFileSync(join(ROOT, "data/outline.json"), "utf8"));
-const progressPath = join(ROOT, "progress.json");
+const tracksPath = join(ROOT, "data/tracks.json");
+const tracks = existsSync(tracksPath) ? JSON.parse(readFileSync(tracksPath, "utf8")).tracks : [];
+const defaultTrack = tracks.find((t) => !t.basePath) || {
+  id: "backend", basePath: "", title: "Backend Mastery", outline: "data/outline.json", progressFile: "progress.json",
+};
+const track = process.env.TRACK ? tracks.find((t) => t.id === process.env.TRACK) : defaultTrack;
+if (!track) {
+  console.error(`Unknown TRACK "${process.env.TRACK}" — not in data/tracks.json`);
+  process.exit(1);
+}
+const isDefaultTrack = !track.basePath;
+// Route prefix inside the site's hash: "" for the default track, "t/<id>/" otherwise.
+const route = isDefaultTrack ? "" : `${track.basePath}/`;
+// Labels the comment/push so two tracks posting to one issue stay distinguishable.
+const tag = isDefaultTrack ? "" : `${track.title} · `;
+
+const outline = JSON.parse(readFileSync(join(ROOT, track.outline), "utf8"));
+const progressPath = join(ROOT, track.progressFile || "progress.json");
 const progress = existsSync(progressPath)
   ? JSON.parse(readFileSync(progressPath, "utf8"))
   : { modules: {} };
@@ -132,13 +153,13 @@ function buildBody() {
       timeZone: "UTC", weekday: "long", day: "numeric", month: "long",
     });
     return [
-      `## Day 1 starts ${waiting === 1 ? "tomorrow" : `in ${waiting} days`}`,
+      `## ${tag}Day 1 starts ${waiting === 1 ? "tomorrow" : `in ${waiting} days`}`,
       "",
       `**${when}** — first up is *${due.title}* (${fmtMins(due.estMinutes)}).`,
       "",
       `Nothing to do today, @${owner}. If you want a head start, the module is already open:`,
       "",
-      `### 👉 [Read Day 1 ahead →](${siteUrl}#/module/${due.id})`,
+      `### 👉 [Read Day 1 ahead →](${siteUrl}#/${route}module/${due.id})`,
       "",
       `<sub>@${owner} · posted by the daily-plan workflow · ${today}</sub>`,
     ].join("\n");
@@ -146,11 +167,13 @@ function buildBody() {
 
   if (!due) {
     return [
-      `## 🏔 All ${total} days complete`,
+      `## 🏔 ${tag}All ${total} days complete`,
       "",
-      `Every core module is done, @${owner}. The side quests are where the depth is now — Stripe end-to-end, the full NestJS port, deploying to AWS for real, load testing.`,
+      isDefaultTrack
+        ? `Every core module is done, @${owner}. The side quests are where the depth is now — Stripe end-to-end, the full NestJS port, deploying to AWS for real, load testing.`
+        : `Every module in ${track.title} is done, @${owner}. Revisit your Day ${total} roadmap at the next quarter boundary and keep shipping the proof points.`,
       "",
-      `[Open the trail →](${siteUrl})`,
+      `[Open the trail →](${siteUrl}#/${route})`,
     ].join("\n");
   }
 
@@ -160,7 +183,7 @@ function buildBody() {
 
   // null = omit this block; "" = an intentional blank line in the markdown.
   return [
-    `## Day ${due.day} · ${due.title}`,
+    `## ${tag}Day ${due.day} · ${due.title}`,
     "",
     `**Phase ${phase.num} — ${phase.title}** · ${fmtMins(due.estMinutes)} · ${due.type}`,
     "",
@@ -170,7 +193,7 @@ function buildBody() {
       ? `> You haven't logged a module in ${idle} days. One session gets the streak back — this one is ${fmtMins(due.estMinutes)}.`
       : null,
     idle !== null && idle >= 2 ? "" : null,
-    `### 👉 [Open Day ${due.day} →](${siteUrl}#/module/${due.id})`,
+    `### 👉 [Open Day ${due.day} →](${siteUrl}#/${route}module/${due.id})`,
     "",
     statusLine(),
     "",
@@ -188,13 +211,13 @@ function buildPush() {
   const waiting = daysUntilStart();
   if (waiting) {
     return {
-      title: `Day 1 starts ${waiting === 1 ? "tomorrow" : `in ${waiting} days`}`,
+      title: `${tag}Day 1 starts ${waiting === 1 ? "tomorrow" : `in ${waiting} days`}`,
       body: `First up: ${due.title} (${fmtMins(due.estMinutes)}).`,
     };
   }
-  if (!due) return { title: "All 45 days complete 🏔", body: "The core path is done. Side quests await." };
+  if (!due) return { title: `${tag}All ${total} days complete 🏔`, body: "The core path is done." };
   return {
-    title: `Day ${due.day}: ${due.title}`,
+    title: `${tag}Day ${due.day}: ${due.title}`,
     body: `${due.summary}\n\n${fmtMins(due.estMinutes)} · ${doneCount}/${total} done`,
   };
 }
@@ -252,7 +275,7 @@ async function pushNtfy(topic) {
       Title: title,
       Priority: due ? "default" : "low",
       Tags: due ? "books" : "tada",
-      ...(due ? { Click: `${siteUrl}#/module/${due.id}` } : {}),
+      ...(due ? { Click: `${siteUrl}#/${route}module/${due.id}` } : {}),
     },
     body,
   });
@@ -264,6 +287,10 @@ async function pushNtfy(topic) {
 
 // More than a day before Day 1 there is nothing worth a notification.
 const waitingDays = daysUntilStart();
+if (!isDefaultTrack && plannedStart() === null && !DRY) {
+  console.log(`${track.title}: no start date set yet — staying quiet.`);
+  process.exit(0);
+}
 if (waitingDays > 1 && !DRY) {
   console.log(`Day 1 is ${waitingDays} days away (${plannedStart()}) — staying quiet.`);
   process.exit(0);
@@ -272,7 +299,7 @@ if (waitingDays > 1 && !DRY) {
 const body = buildBody();
 
 if (DRY) {
-  console.log(`── DRY RUN ─ ${today} ─ ${owner || "?"}/${repo || "?"}\n`);
+  console.log(`── DRY RUN ─ ${track.id} ─ ${today} ─ ${owner || "?"}/${repo || "?"}\n`);
   console.log(body);
   console.log(`\n── push ──`);
   console.log(buildPush());
@@ -286,6 +313,6 @@ if (!token || !owner || !repo) {
 
 const issue = await findOrCreateIssue();
 await gh(`issues/${issue.number}/comments`, { method: "POST", body: JSON.stringify({ body }) });
-console.log(`Posted day ${due ? due.day : total} to issue #${issue.number}`);
+console.log(`Posted ${track.id} day ${due ? due.day : total} to issue #${issue.number}`);
 
 if (process.env.NTFY_TOPIC) await pushNtfy(process.env.NTFY_TOPIC);

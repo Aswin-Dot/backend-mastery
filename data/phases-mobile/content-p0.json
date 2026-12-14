@@ -1,6 +1,75 @@
 {
   "phaseId": "p0",
   "modules": {
+    "m0-0": {
+      "content": "## The problem\n\nMost study plans die in week one, and rarely for lack of motivation. They die on friction: day 3's lesson says \"profile a release build\" and you lose the evening installing Android Studio, finding the right simulator, and discovering your test app is still on the old architecture. Every lesson in this track asks you to *do* something in a real app. If that app, its tools and its accounts don't exist yet, each evening starts with setup instead of learning.\n\nSo today has no theory. You build the workbench once, properly, and every later module plugs straight into it.\n\n## The idea\n\nYou are setting up three things that every later phase depends on.\n\n**A lab app (`rn-lab`).** One throwaway React Native app on the New Architecture, owned entirely by you and public on GitHub. It is where you break things on purpose: the 1,000-row list you'll profile in Phase 0, the offline outbox in Phase 1, the TurboModule in Phase 2, the analytics events in Phase 4. Its git history becomes evidence: the perf before/after write-up in Phase 6 is literally a diff in this repo.\n\n**The instruments.** A lead engineer is trusted because they measure before they opine. You need the tools that turn \"it feels slow\" into numbers: React Native DevTools (renders), the Perf Monitor overlay (JS FPS vs UI FPS), Android Studio Profiler and Perfetto (CPU, memory, startup traces), Xcode Instruments (Time Profiler, Allocations, App Launch), and Flashlight for a repeatable Android performance score.\n\n**A study loop.** Each day is the same loop: read the module → do the tasks in `rn-lab` → answer one question out loud and record it → tick the module done here. Recording is the part people skip and the part that matters most. A system-design round is spoken, and the gap between knowing something and *saying it clearly in 90 seconds* only closes by practising out loud.\n\n## In practice\n\nCreate the app with a development build, not Expo Go: native modules and real profiling need your own binary.\n\n```bash\nnpx create-expo-app@latest rn-lab\ncd rn-lab\nnpx expo install expo-dev-client\nnpx expo run:android      # or: npx expo run:ios\n```\n\nConfirm the New Architecture is on. On current Expo SDKs it is the default; check `newArchEnabled` in `app.json` (or `app.config.ts`) rather than assuming. Then push the repo public:\n\n```bash\ngit init && git add -A && git commit -m \"rn-lab: initial scaffold\"\ngh repo create rn-lab --public --source=. --push\n```\n\nAdd one deliberately heavy screen now, because Days 2–4 need it: a FlatList of 1,000 rows, each with a remote image, a title and a subtitle. Don't optimise it. It is meant to be slow, so you have something real to measure and fix.\n\nSet up the accounts you'll need later, so no future evening is lost to sign-up flows:\n\n```bash\nnpm i -g eas-cli && eas login      # EAS builds + updates (Phase 3)\n```\n\nThen a free PostHog project (Phase 4) and an Anthropic API key (Phase 6's AI feature), both kept in a local `.env` that is git-ignored from the first commit.\n\nFinally, create `notes/` in `rn-lab` with one markdown file per phase (`p0.md` … `p7.md`). Every module's \"say it out loud\" answer gets a three-line written version there. By Phase 7 this folder is your personal interview playbook.\n\n## In your world\n\nYou already ship RN at SameGen, so it's tempting to use the work app as the lab. Don't. A work codebase can't be pushed public, can't be broken on purpose, and carries a dozen decisions that aren't yours to change. The point of `rn-lab` is a clean room where every result is attributable to the one change you made. Repos like this are also what a hiring manager for a lead role actually opens, so a public, well-kept one beats a private one they can't see.\n\nBlock your calendar now: weekday evenings of 45–75 minutes, plus one longer weekend slot for the build and mock-interview days (Phases 5 and 6). Book a mock-interview partner for around Day 23, when the case studies start. A real person on a deadline is the strongest motivation this track has.\n\n## Watch out\n\n- **Expo Go is not enough.** It can't load your own native code. Use a development build from day one or Phase 2 will stall.\n- **Profile release builds, not debug.** Debug builds run without the optimisations that ship to users and make every number meaningless. Note this now. Day 4 depends on it.\n- **Never commit secrets.** Add `.env` to `.gitignore` *before* the first commit. This repo is public.\n- **Don't over-build the setup.** No custom design system, no CI pipeline today. Those are later lessons. Two hours, then stop.\n",
+      "tasks": [
+        "Create rn-lab as an Expo development build (npx create-expo-app@latest, expo-dev-client, expo run:android or run:ios) and confirm newArchEnabled is on.",
+        "Push rn-lab to a new public GitHub repo, with .env in .gitignore before the first commit.",
+        "Add a deliberately unoptimised 1,000-row FlatList screen with a remote image per row — this is your profiling target for Days 2–4.",
+        "Open React Native DevTools (press j in Metro) and the Perf Monitor overlay once each, so you know where they are.",
+        "Install Android Studio (Profiler) and/or Xcode (Instruments); run npx @perf-profiler/flashlight once to confirm it works.",
+        "Create an EAS login (npm i -g eas-cli, eas login), a free PostHog project and an Anthropic API key; keep keys only in .env.",
+        "Create notes/p0.md … notes/p7.md in rn-lab, set this track's start date in Settings, and block your weekly study slots in your calendar."
+      ],
+      "quiz": [
+        {
+          "q": "Why does this track use an Expo development build instead of Expo Go?",
+          "options": [
+            "Expo Go is slower to start",
+            "Expo Go cannot load your own native code, which the TurboModule and profiling work needs",
+            "Development builds are required for TypeScript",
+            "Expo Go doesn't support the New Architecture's JS syntax"
+          ],
+          "answer": 1,
+          "explain": "Expo Go is a fixed binary with a preset list of native modules. Writing a TurboModule or profiling a real native build needs your own binary, which a development build gives you."
+        },
+        {
+          "q": "You measure cold start on a debug build and get 3.8 s. What's wrong with quoting that number?",
+          "options": [
+            "Nothing, debug and release are close enough",
+            "Debug builds skip the optimisations users get (minification, Hermes bytecode in release, no dev tooling), so the number doesn't reflect production",
+            "Cold start can only be measured on iOS",
+            "You should only quote warm start"
+          ],
+          "answer": 1,
+          "explain": "Debug builds carry dev tooling and skip release optimisations. Performance numbers you'd put in a write-up or say in an interview must come from release builds."
+        },
+        {
+          "q": "What is the main reason rn-lab should be separate from your work app?",
+          "options": [
+            "Work apps are too big to build",
+            "It can be public and broken on purpose, so each result is attributable to one change you made",
+            "Expo doesn't allow two apps per account",
+            "So you can use a different React version"
+          ],
+          "answer": 1,
+          "explain": "A clean, public lab app gives you controlled experiments and shareable evidence. A work codebase gives you neither."
+        }
+      ],
+      "resources": [
+        {
+          "label": "Expo — Create a development build",
+          "url": "https://docs.expo.dev/develop/development-builds/introduction/"
+        },
+        {
+          "label": "React Native — The New Architecture",
+          "url": "https://reactnative.dev/architecture/landing-page"
+        },
+        {
+          "label": "React Native — Performance overview",
+          "url": "https://reactnative.dev/docs/performance"
+        },
+        {
+          "label": "Flashlight (Android performance score)",
+          "url": "https://github.com/bamlab/flashlight"
+        },
+        {
+          "label": "EAS CLI",
+          "url": "https://docs.expo.dev/build/setup/"
+        }
+      ]
+    },
     "m0-1": {
       "content": "## The problem\n\nA list that scrolled at 60fps in the demo starts dropping frames the moment the backend team adds a \"typing indicator\" field to the message payload. Nobody touched the render code. Support tickets call it \"laggy,\" which tells you nothing. You open the profiler expecting a render problem and instead see something stranger: every keystroke in a totally unrelated settings screen is also now slower.\n\nThat symptom — a change in one corner of the app slowing down an unrelated corner — is a Bridge symptom. Before you can reason about where performance problems come from in React Native, you have to know which architecture you're actually running, because the two generations fail in completely different ways.\n\n## The idea\n\nFor years, React Native's JS and native sides talked to each other across \"the Bridge\": every call — a style update, a native method invocation, a layout measurement — was serialized to JSON, batched, and shipped across asynchronously. Picture two people who don't speak the same language, passing paper notes through a mail slot. It works, but every single sentence has to be translated and slipped through the slot, and the mail slot doesn't care which conversation a note belongs to — if someone else's novel is being pushed through at the same time, your one-line note waits in the queue behind it. That's the typing-indicator bug: more payload traffic on one screen backs up the single shared channel that every screen depends on.\n\nThe New Architecture throws out the mail slot. **JSI** (JavaScript Interface) lets JS hold a direct reference to a native object or method and call it synchronously, no serialization, no queue — like handing someone the object itself instead of describing it in a note. **TurboModules** use JSI to load native modules lazily and call them directly. **Fabric** is the new renderer: it uses a shared C++ layer for the UI tree instead of pushing every layout change across the Bridge, and supports concurrent rendering so layout work doesn't block everything else. **Codegen** takes a TypeScript (or Flow) spec of a native module's interface and generates the typed native glue code at build time, so JS and native can't silently drift out of sync.\n\n## In practice\n\nA TurboModule starts as a spec file, not an implementation:\n\n```ts\n// NativeHaptics.ts\nimport type { TurboModule } from \"react-native\";\nimport { TurboModuleRegistry } from \"react-native\";\n\nexport interface Spec extends TurboModule {\n  impact(style: string): void;\n}\n\nexport default TurboModuleRegistry.getEnforcing(\"Haptics\") as Spec;\n```\n\nCodegen reads this and generates the native-side interface (Objective-C++/Swift protocol on iOS, a Java/Kotlin interface on Android) at build time — you implement against a contract the compiler enforces, rather than a loosely-typed bridge call that fails silently at runtime if a name or type drifts.\n\nUnder Fabric, a `View` update doesn't serialize a diff across the Bridge — the shadow tree lives in C++ and both JS and native read from (and in concurrent mode, prepare updates against) the same underlying tree. That's what makes synchronous layout measurement possible: `measure()` doesn't have to round-trip through an async queue anymore.\n\n## In your world\n\nSameGen almost certainly ships with the New Architecture enabled by default in recent Expo/RN versions — check `newArchEnabled` in your `app.json`/`gradle.properties`. If a screen in SameGen feels proportionally slower as other unrelated traffic increases (more WebSocket messages, more background syncs), that's the Bridge symptom pattern to go looking for, and the fix is rarely \"optimize the render\" — it's reducing what crosses the boundary, or confirming TurboModules are actually in play for the hot path.\n\nWhen you're asked in an interview to explain the New Architecture, naming JSI/Fabric/TurboModules/Codegen is table stakes. What separates a senior answer is explaining *why* each piece removes a specific class of bottleneck — the mail-slot analogy above, stated in your own words, is exactly that kind of answer.\n\n## Watch out\n\n- Don't describe the New Architecture as \"just faster\" — say what mechanism removed which cost (serialization, the shared queue, async-only native calls).\n- TurboModules are lazy-loaded; a module you never call is never initialized — this matters when explaining startup time, not just runtime perf.\n- Fabric's synchronous capability is opt-in behavior for specific operations, not a blanket guarantee that every native call is now synchronous.\n- Codegen failures are build-time, which is the point — if you've only ever seen bridge-style runtime `undefined` errors from a native call, you haven't hit a Codegen-generated interface yet.",
       "tasks": [

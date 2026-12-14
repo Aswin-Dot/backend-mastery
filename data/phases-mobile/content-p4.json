@@ -1,0 +1,285 @@
+{
+  "phaseId": "p4",
+  "modules": {
+    "m4-1": {
+      "content": "## The problem\n\nA year into using PostHog, the project has 1,400 event names. There's `Button Clicked`, `button_click`, `tapped_cta`, `SignupButtonPressed` and `signup_start_v2`, all meaning roughly the same thing. A PM asks \"what share of new users send a message in their first week?\" and it takes two days, because nobody knows which events are reliable. Analytics didn't fail because of the tool. It failed because nobody designed the events.\n\n## The idea\n\nAn **event taxonomy** is a schema for your product's behaviour data, and it deserves the same care as a database schema.\n\n**Name events as object + past-tense action**, in one consistent case: `message_sent`, `signup_completed`, `post_liked`, `paywall_viewed`. The object groups related events; the past tense makes clear it already happened. Pick snake_case (or Title Case) once and enforce it.\n\n**Put variation in properties, not names.** Not `signup_completed_google` and `signup_completed_email`, but `signup_completed` with `method: 'google' | 'email'`. Not one event per button, but `cta_tapped` with `cta_id` and `screen`. This is the main defence against event explosion: names stay few and stable while properties carry detail.\n\n**Track outcomes, not clicks.** `message_sent` (fired when the server confirms) is worth more than `send_button_tapped`. Autocapture can collect taps for exploration; your *named* events should describe meaningful product moments.\n\n**Separate event properties from person properties.** Event properties describe this moment (`conversation_type`, `attachment_count`). Person properties describe the user and are set on identify (`plan`, `signup_date`, `community_count`). Group analytics (company, community) sits on top when the product is multi-tenant.\n\n**Write it down.** A tracking plan, as a table or a typed file in the repo, with event name, when it fires, properties with types, and owner, is the contract between product, engineering and data.\n\n## In practice\n\nMake the tracking plan typed code, so a wrong event name or missing property fails the build:\n\n```ts\n// shared/lib/analytics/events.ts — the tracking plan as code\ntype Events = {\n  signup_completed: { method: 'google' | 'apple' | 'email' };\n  message_sent:     { conversation_type: 'dm' | 'group'; has_attachment: boolean };\n  paywall_viewed:   { source_screen: string; plan_shown: 'monthly' | 'annual' };\n};\n\nexport function track(name, props) {\n  posthog.capture(name, { ...props, app_version: appVersion, platform: Platform.OS });\n}\n```\n\n(In your real file, type `track` with a generic over `keyof Events` so each event demands its exact properties.)\n\nIdentify the user once after login (`posthog.identify(userId, { plan, signup_date })`) and `reset()` on logout, or one phone's two accounts merge into one person. Add super properties (app version, platform, build channel) once so every event carries them. Then review: new events go through the same PR review as code, with the tracking plan updated in the same change.\n\n## In your world\n\nYou want a role mixing engineering with product and growth, and this is where that shows. An engineer who designs the taxonomy, rather than just adding `capture()` calls when asked, owns the data the whole company decides with. \"I designed SameGen's event schema so we could answer retention questions in minutes\" is a concrete, rare story for a lead CV.\n\n## Watch out\n\n- **Firing on tap instead of on success.** `message_sent` fired before the server confirms over-counts every failed send.\n- **PII in properties.** No emails, phone numbers or message text in events. Use IDs.\n- **Renaming events** breaks every historical chart. Add the new event, keep the old one during a transition, and document the mapping.\n- **Forgetting `reset()` on logout** merges different users who shared a device.",
+      "tasks": [
+        "Write a tracking plan for rn-lab (6–10 events) as a typed events file: name, trigger, properties, owner.",
+        "Integrate the PostHog React Native SDK, add super properties (app_version, platform), identify on login and reset on logout.",
+        "Fire message_sent (or note_saved) only on server/local-DB success and verify it in PostHog's live events view.",
+        "Audit an existing analytics project (work or a demo) for naming inconsistencies; list five events you'd merge into properties."
+      ],
+      "quiz": [
+        {
+          "q": "Which event design best prevents event explosion?",
+          "options": [
+            "One event per button: signup_google_tapped, signup_email_tapped",
+            "One stable event signup_completed with a method property",
+            "Autocapture only",
+            "A new event per release"
+          ],
+          "answer": 1,
+          "explain": "Stable names with variation in properties keep the schema small and queryable."
+        },
+        {
+          "q": "When should message_sent fire?",
+          "options": [
+            "When the user taps Send",
+            "When the send succeeds (server or local commit confirms)",
+            "When the screen opens",
+            "When the keyboard closes"
+          ],
+          "answer": 1,
+          "explain": "Outcome events fired on success describe what actually happened."
+        },
+        {
+          "q": "Why call reset() on logout?",
+          "options": [
+            "To clear the cache",
+            "So the next user on the same device isn't merged into the previous person",
+            "To save battery",
+            "PostHog requires it to send events"
+          ],
+          "answer": 1,
+          "explain": "Without reset, events from different accounts on one device attach to the same person."
+        },
+        {
+          "q": "Where does the user's subscription plan belong?",
+          "options": [
+            "In every event name",
+            "As a person property set on identify (and super property if needed)",
+            "In a separate event per plan",
+            "Nowhere"
+          ],
+          "answer": 1,
+          "explain": "Stable user attributes are person properties, so any event can be filtered by them."
+        }
+      ],
+      "resources": [
+        {
+          "label": "PostHog — React Native SDK",
+          "url": "https://posthog.com/docs/libraries/react-native"
+        },
+        {
+          "label": "PostHog — Product analytics docs",
+          "url": "https://posthog.com/docs/product-analytics"
+        },
+        {
+          "label": "PostHog — Identifying users",
+          "url": "https://posthog.com/docs/product-analytics/identify"
+        }
+      ]
+    },
+    "m4-2": {
+      "content": "## The problem\n\nThe growth dashboard says weekly active users are up 12%. The PM is happy. But retention of new users is flat, and the rise came from a push campaign that brought back dormant users for one session each. An engineer who only builds what's asked would miss this. An engineer who reads the dashboard would ask the next question, and could instrument the answer the same afternoon.\n\n## The idea\n\nThree tools cover most growth questions.\n\n**Funnels.** An ordered sequence of events: `app_opened → signup_started → signup_completed → first_message_sent`. Conversion between each step shows where people drop. Read them carefully: set a sensible window (within 1 day? 7 days?), break down by platform, app version and acquisition source, and remember a funnel shows *where* people leave, not *why*. Session replays, surveys and qualitative interviews answer why.\n\n**Retention.** Of users who did X in week 0, what share did Y in week 1, 2, 3...? Plotted as cohort curves. The shape matters more than any single number: a curve that **flattens** means you've found a group who stays (product-market fit for that group); a curve that keeps falling to zero means people are trying and leaving. Compare cohorts before and after a change. That's how you know an onboarding fix worked.\n\n**Activation.** The early action that predicts retention, your \"aha moment\": joined a community and sent a message within 3 days, say. Find it by comparing retained vs churned users' first-week behaviour, then design onboarding to get more people there faster.\n\n**Growth loops** connect these. Unlike a funnel, which ends, a loop feeds itself: a user joins → invites friends to their community → friends join → they invite others. Content loops (users create posts → posts are shared → new users arrive) and paid loops (revenue → ads → users → revenue) work the same way. A strong engineer asks which loop the product runs on and which step is the weakest, because that step is where engineering time pays off most.\n\n## In practice\n\nA worked diagnosis:\n\n```\nQuestion:  new-user retention dropped from 32% to 26% (week-1) after release 4.2\nFunnel:    signup_completed → community_joined → message_sent\n           4.1: 100% → 61% → 38%      4.2: 100% → 47% → 30%\nBreakdown: drop is Android-only, app_version 4.2\nReplay:    the \"Join\" button sits below the fold on small Android screens\n           after the new onboarding header\nFix:       move Join above the fold; add event onboarding_step_viewed\n           with step + screen_height_bucket to catch layout issues next time\nVerify:    compare 4.2 vs 4.3 cohorts' week-1 retention in two weeks\n```\n\nNotice the engineer's addition: a new property that makes the next diagnosis faster. Reading the chart and instrumenting the fix is the combined skill.\n\n## In your world\n\nYour Pikvita founder experience (5k+ downloads, 450+ user interviews) is exactly this skill set: quantitative signals plus qualitative \"why.\" Combined with SameGen's community growth (1,600+ members in two weeks), you have real loop and activation stories. Practise telling them in this vocabulary: activation event, retention curve shape, the loop and its weakest step. It's what product-minded engineering leads are hired for.\n\n## Watch out\n\n- **Vanity metrics.** Total downloads and raw WAU can rise while the product gets worse. Prefer cohort retention and activation rate.\n- **Comparing mixed cohorts.** A campaign that brings in a different kind of user changes averages without anything in the product changing. Segment by source.\n- **Funnel windows too long or too short** distort conversion. Pick one that matches the real behaviour.\n- **Correlation as cause.** Users who enable notifications retain better, but forcing everyone to enable them won't create that retention. Test it (next module).",
+      "tasks": [
+        "Build a funnel in PostHog for rn-lab (or a demo project): open → create → second session, broken down by platform.",
+        "Build a week-over-week retention chart and write one sentence on its shape in notes/p4.md.",
+        "Write an activation hypothesis for SameGen (or a product you know): the early action you think predicts retention, and how you'd check it with data.",
+        "Draw the main growth loop of a product you've built (Pikvita or SameGen) and mark its weakest step.",
+        "Prepare a 2-minute STAR story where you used data to find and fix a product problem, in funnel/retention vocabulary."
+      ],
+      "quiz": [
+        {
+          "q": "What does a retention curve that flattens after week 3 suggest?",
+          "options": [
+            "The product is failing",
+            "A group of users has found lasting value; the product fits that group",
+            "Tracking broke",
+            "Too many notifications"
+          ],
+          "answer": 1,
+          "explain": "A flattening curve means some users stay, which is the signal of fit for that segment."
+        },
+        {
+          "q": "A funnel shows a big drop at step 2. What does it tell you?",
+          "options": [
+            "Why users leave",
+            "Where users leave; replays, surveys or interviews are needed for why",
+            "Which users will churn",
+            "Revenue impact"
+          ],
+          "answer": 1,
+          "explain": "Funnels locate drop-off; qualitative tools explain it."
+        },
+        {
+          "q": "WAU rose 12% after a push campaign, but new-user retention is flat. Best interpretation?",
+          "options": [
+            "The product improved",
+            "The campaign briefly reactivated dormant users without changing retention",
+            "Tracking is double-counting",
+            "Retention charts lag by a month"
+          ],
+          "answer": 1,
+          "explain": "Aggregate actives can move without any change in whether new users stick."
+        },
+        {
+          "q": "What makes a growth loop different from a funnel?",
+          "options": [
+            "Loops only apply to paid ads",
+            "A loop's output feeds its own input (users bring users), while a funnel ends",
+            "Loops have fewer steps",
+            "Funnels measure revenue"
+          ],
+          "answer": 1,
+          "explain": "Loops compound; improving their weakest step improves every turn."
+        }
+      ],
+      "resources": [
+        {
+          "label": "PostHog — Funnels",
+          "url": "https://posthog.com/docs/product-analytics/funnels"
+        },
+        {
+          "label": "PostHog — Retention",
+          "url": "https://posthog.com/docs/product-analytics/retention"
+        },
+        {
+          "label": "PostHog — Session replay",
+          "url": "https://posthog.com/docs/session-replay"
+        },
+        {
+          "label": "Reforge — Growth loops are the new funnels",
+          "url": "https://www.reforge.com/blog/growth-loops"
+        }
+      ]
+    },
+    "m4-3": {
+      "content": "## The problem\n\nThe team redesigns onboarding, ships it to everyone on Monday, and the next week's activation rate is up 4%. Was it the redesign? It was also a holiday week, marketing ran a campaign, and Android got a new version. Nobody can say. Two months later someone proposes reverting it \"because retention feels worse.\" Without a controlled experiment, every product decision turns into an argument.\n\n## The idea\n\n**Feature flags** are the mechanism; **experiments** are one way to use them.\n\nA flag is a runtime switch evaluated per user: boolean (`new_onboarding: on/off`) or multivariate (`paywall_layout: control | compact | annual_first`). Flags give you three things: **kill switches** (turn a broken feature off in seconds, no release), **staged rollouts** (5% → 25% → 100% while watching metrics), and **targeting** (internal staff first, then one country, then everyone).\n\nAn **A/B test** randomly assigns users to variants and compares a pre-chosen metric. Discipline that separates a real experiment from a dashboard guess:\n\n1. **Hypothesis and primary metric first.** \"Showing the community picker before signup increases 7-day activation.\" One primary metric, plus guardrails (crash rate, signup completion) that must not get worse.\n2. **Sample size and duration up front.** Use a calculator for the minimum detectable effect. Run full weeks to cover weekday/weekend patterns. Don't stop early the first time it looks significant. Peeking inflates false positives.\n3. **Exposure, not assignment.** Count a user when they actually *see* the variant (the flag is evaluated where the UI renders), so users who never reached onboarding don't dilute the result.\n4. **Decide and clean up.** Ship the winner, remove the flag and dead code. Old flags are tech debt.\n\n**The mobile-specific problems**, which tie back to Day 17's release strategy:\n- **Flag values must be ready at first render.** Cache them locally (PostHog's SDK persists the last values) and bootstrap new installs with defaults, or the UI flickers between variants.\n- **Old binaries.** A variant that needs new native code only works on new builds. Target by `app_version` or the experiment is contaminated.\n- **OTA vs flags.** OTA changes *what code is on the device*; flags change *what's turned on*. Ship the variant code via OTA or binary, then control exposure with the flag. Never change a running experiment's code via OTA mid-test.\n\n## In practice\n\n```ts\nfunction Onboarding() {\n  const variant = useFeatureFlag('onboarding_community_first'); // cached, ready at render\n  if (variant === 'test') return CommunityFirstOnboarding();\n  return ClassicOnboarding(); // control, and the fallback if flags are unavailable\n}\n```\n\nPostHog records `$feature_flag_called` when the flag is read, which is how exposure is tracked. Then the experiment compares variants on `community_joined` within 7 days, with crash-free rate as a guardrail.\n\nWrite the flag lifecycle into the team's process: every flag has an owner, a purpose (kill switch / rollout / experiment) and an expiry date. A monthly flag review removes the dead ones.\n\n## In your world\n\nThis is where engineering and product decisions meet, and a lead who runs disciplined experiments changes how the team decides. For your next role, \"I introduced flag-based rollouts and our first proper A/B tests; we stopped shipping onboarding changes on opinion\" is a strong product-engineering story. It also pairs with Day 17: you can explain safe shipping across both layers.\n\n## Watch out\n\n- **Peeking and stopping early.** The classic way to \"find\" effects that aren't there.\n- **Too many metrics.** Test twenty and one will \"win\" by chance. Pick the primary metric before starting.\n- **Flicker on launch** from flags loading after first render ruins both the experience and the data. Cache and bootstrap.\n- **Flag debt.** Hundreds of stale flags make code paths impossible to reason about. Give every flag an expiry.",
+      "tasks": [
+        "Add a PostHog feature flag to rn-lab that switches between two onboarding (or home) variants, with a safe default when flags fail to load.",
+        "Confirm there's no variant flicker on cold start; if there is, bootstrap or cache flag values before first render.",
+        "Write an experiment brief in notes/p4.md: hypothesis, primary metric, guardrails, minimum detectable effect, sample size and duration.",
+        "Use a sample-size calculator for your brief and note how many users per variant you'd need.",
+        "Write a flag lifecycle policy (owner, type, expiry, review cadence) for a team of 10 mobile engineers."
+      ],
+      "quiz": [
+        {
+          "q": "An A/B test looks significant on day 3 of a planned 14-day run. What should you do?",
+          "options": [
+            "Stop and ship the winner",
+            "Keep running to the planned sample size; early peeking inflates false positives",
+            "Restart the test",
+            "Add more metrics"
+          ],
+          "answer": 1,
+          "explain": "Stopping when it first looks significant makes chance results look real."
+        },
+        {
+          "q": "Why measure exposure (flag read where the UI renders) instead of assignment?",
+          "options": [
+            "It's cheaper",
+            "Users who never reach the experiment would dilute the comparison",
+            "Assignment isn't random",
+            "PostHog only supports exposure"
+          ],
+          "answer": 1,
+          "explain": "Counting only users who saw a variant keeps the comparison focused on the change."
+        },
+        {
+          "q": "A variant needs a new native module. How should the experiment be targeted?",
+          "options": [
+            "To all users",
+            "Only to app versions whose binary includes the module",
+            "Only to iOS",
+            "Via an OTA update mid-test"
+          ],
+          "answer": 1,
+          "explain": "Old binaries can't run the variant; including them contaminates the results."
+        },
+        {
+          "q": "What's the role difference between OTA updates and feature flags?",
+          "options": [
+            "They're the same",
+            "OTA changes the code on the device; flags change what's switched on for whom",
+            "Flags change native code",
+            "OTA is for experiments only"
+          ],
+          "answer": 1,
+          "explain": "Ship code via binary/OTA, control exposure via flags."
+        }
+      ],
+      "resources": [
+        {
+          "label": "PostHog — Feature flags",
+          "url": "https://posthog.com/docs/feature-flags"
+        },
+        {
+          "label": "PostHog — Experiments",
+          "url": "https://posthog.com/docs/experiments"
+        },
+        {
+          "label": "Evan Miller — Sample size calculator",
+          "url": "https://www.evanmiller.org/ab-testing/sample-size.html"
+        },
+        {
+          "label": "Martin Fowler — Feature Toggles",
+          "url": "https://martinfowler.com/articles/feature-toggles.html"
+        }
+      ]
+    },
+    "m4-4": {
+      "content": "## The problem\n\nEvery candidate now says \"I use AI tools.\" It no longer differentiates anyone. What does is showing that you turned AI assistance into a *team* capability that ships measurable outcomes: faster reviews, safer migrations, fewer regressions. You've already built this kind of workflow with Claude Code skills and reviewer agents. Today you package it as evidence and as a story a hiring manager will remember.\n\n## The idea\n\nAt lead level, AI-assisted engineering is a systems question, not a prompting trick. Four places it reliably pays off on a mobile team:\n\n1. **Review agents.** A subagent that reviews every PR against *your* conventions: state-bucket rule, feature boundaries, design-system tokens, analytics naming, secure storage. It catches the boring 70% so human review focuses on design. The value comes from encoding team rules, not from generic \"find bugs.\"\n2. **Scaffolding with conventions.** A skill that generates a new feature folder (screens, API hooks, tests, tracking-plan entries, index.ts) in your structure, so new code starts correct instead of being fixed in review.\n3. **Migrations.** Large mechanical changes (moving to feature folders, a library upgrade, replacing raw colours with tokens) done file by file under human review, with tests as the safety net. This is where hours become minutes.\n4. **Guardrails.** Hooks that run typecheck and lint after edits, and project instructions (`CLAUDE.md`) that state the architecture rules, so the assistant works inside your system instead of around it.\n\nThen measure, because \"it feels faster\" is not a lead-level claim: PR cycle time, review comments per PR on convention issues, migration throughput (files per day), and escaped defects. A before/after on any one of these is the story.\n\n## In practice\n\nA review agent for `rn-lab`, as a Claude Code subagent:\n\n```markdown\n---\nname: rn-reviewer\ndescription: Reviews React Native changes against rn-lab conventions. Use on every PR diff.\ntools: Read, Grep, Glob\n---\nReview the diff for these rules, cite file:line for each finding, and stay quiet when nothing is wrong:\n1. Server data lives in TanStack Query, never in Zustand stores.\n2. No deep imports across features; import from a feature's index.ts.\n3. No raw hex colours or font sizes outside shared/ui; use semantic tokens.\n4. Analytics events must exist in shared/lib/analytics/events.ts.\n5. Tokens and secrets only via expo-secure-store.\n```\n\nPair it with a project `CLAUDE.md` describing the architecture (the three state buckets, feature folders, release rules), and a post-edit hook running `tsc --noEmit` and ESLint.\n\nThen run a real migration with it: replace raw colours with tokens across `rn-lab`, reviewing each change. Record the before and after counts (Day 16 gave you the metric) and the time taken. That pair of numbers is your story.\n\n## In your world\n\nThis is your differentiator, and it's already real: the job-radar `proofPoints` list your Claude Code skills and reviewer-agents workflow. Today's build turns it into something an interviewer can see: a public repo with the agent definitions, the conventions they enforce, and a measured migration. Tell it as a STAR story: the situation (review bottleneck or inconsistent code), the system you built, the numbers, and what you'd do for a 30-person org (shared skills repo, ownership, cost and security review).\n\n## Watch out\n\n- **Unreviewed AI output in production.** Every change still gets human review, and the agent's job is to make that review cheaper, not to skip it.\n- **Secrets and customer data in prompts.** Set rules for what code and data may be shared with which tools, and get security sign-off at company scale.\n- **Generic agents.** A reviewer that doesn't know your conventions produces noise and gets ignored. Encode your rules.\n- **Claims without numbers.** \"Productivity went up\" is unconvincing. Measure one thing before and after.",
+      "tasks": [
+        "Write a CLAUDE.md for rn-lab stating its architecture rules (state buckets, feature folders, tokens, analytics, secure storage).",
+        "Create an rn-reviewer subagent in .claude/agents/ enforcing those rules, and run it on a deliberately rule-breaking change.",
+        "Add a post-edit hook that runs tsc --noEmit and ESLint.",
+        "Run an AI-assisted migration (raw colours to tokens) across rn-lab; record before/after counts and time spent in notes/p4.md.",
+        "Write and record a 2-minute STAR story about AI-assisted engineering with at least one measured number."
+      ],
+      "quiz": [
+        {
+          "q": "What makes an AI review agent valuable to a team rather than noisy?",
+          "options": [
+            "Using the largest model",
+            "Encoding the team's own conventions so findings are specific and actionable",
+            "Reviewing only formatting",
+            "Approving PRs automatically"
+          ],
+          "answer": 1,
+          "explain": "Generic review duplicates linters; team-specific rules catch what humans otherwise repeat in review."
+        },
+        {
+          "q": "Which claim best demonstrates AI-assisted engineering impact in an interview?",
+          "options": [
+            "\"We use AI for everything\"",
+            "\"A token migration across 180 files took 3 hours instead of an estimated 4 days, with review comments on colour use down 80%\"",
+            "\"Our team likes the tools\"",
+            "\"AI writes most of our code\""
+          ],
+          "answer": 1,
+          "explain": "Measured before/after outcomes are what make the claim credible."
+        },
+        {
+          "q": "What should never be dropped when adopting AI coding tools?",
+          "options": [
+            "Human review of changes",
+            "TypeScript",
+            "Unit tests for UI",
+            "Feature flags"
+          ],
+          "answer": 0,
+          "explain": "AI makes review cheaper; it doesn't replace accountability for what ships."
+        }
+      ],
+      "resources": [
+        {
+          "label": "Claude Code — Overview",
+          "url": "https://code.claude.com/docs/en/overview"
+        },
+        {
+          "label": "Claude Code — Subagents",
+          "url": "https://code.claude.com/docs/en/sub-agents"
+        },
+        {
+          "label": "Claude Code — Hooks",
+          "url": "https://code.claude.com/docs/en/hooks"
+        },
+        {
+          "label": "Claude Code — Memory (CLAUDE.md)",
+          "url": "https://code.claude.com/docs/en/memory"
+        }
+      ]
+    }
+  }
+}

@@ -1,13 +1,13 @@
 {
   "meta": {
-    "title": "Mobile Architecture Mastery — 30-Day Expedition",
+    "title": "Mobile Architecture Mastery — 31-Day Expedition",
     "owner": "Aswin",
     "githubOwner": "Aswin-Dot",
     "githubRepo": "backend-mastery",
     "dailyMinutesDefault": 75,
-    "totalDays": 30,
+    "totalDays": 31,
     "version": 1,
-    "description": "A 30-day path from Engineering Lead to VP-of-Mobile-caliber architect: the React Native New Architecture, state and offline-first data, native modules, scaling a codebase and a team, product/growth instrumentation, three full system-design case studies, three portfolio-grade build projects, and the leadership judgment the next title actually tests."
+    "description": "A 31-day path from Engineering Lead to the go-to authority for everything mobile, with the breadth of knowledge a VP or Head of Mobile would need: the React Native New Architecture, state and offline-first data, native modules, scaling a codebase and a team, product/growth instrumentation, three full system-design case studies, three portfolio-grade build projects, and the leadership judgment that role actually tests."
   },
   "phases": [
     {
@@ -15,12 +15,23 @@
       "num": 0,
       "title": "RN Internals & the New Architecture",
       "tagline": "From setState to pixels — JSI, Fabric, TurboModules, and the threading model",
-      "days": "Days 1–4",
+      "days": "Days 1–5",
       "color": "#6fae7d",
       "modules": [
         {
-          "id": "m0-1",
+          "id": "m0-0",
           "day": 1,
+          "title": "Start here: set up your lab",
+          "summary": "One evening of setup — the rn-lab app, profilers, accounts and a study routine — so every later day goes straight to learning.",
+          "estMinutes": 120,
+          "type": "build",
+          "tags": [
+            "setup"
+          ]
+        },
+        {
+          "id": "m0-1",
+          "day": 2,
           "title": "The journey from setState to pixels",
           "summary": "The old Bridge vs JSI, Fabric and TurboModules — what actually changed under the New Architecture and why it is faster, not just newer.",
           "estMinutes": 70,
@@ -32,7 +43,7 @@
         },
         {
           "id": "m0-2",
-          "day": 2,
+          "day": 3,
           "title": "Three threads, one frozen UI",
           "summary": "The JS thread, the UI thread and the Shadow thread — how to name which one is jammed before you touch a profiler.",
           "estMinutes": 75,
@@ -44,7 +55,7 @@
         },
         {
           "id": "m0-3",
-          "day": 3,
+          "day": 4,
           "title": "Hermes and the cold-start tax",
           "summary": "Bytecode precompilation, why Hermes changed the first-screen problem, and how to read a startup trace.",
           "estMinutes": 60,
@@ -56,7 +67,7 @@
         },
         {
           "id": "m0-4",
-          "day": 4,
+          "day": 5,
           "title": "Checkpoint: explain a render, cold",
           "summary": "Oral-exam questions on the full render pipeline — answer out loud, no notes, no re-reading the module first.",
           "estMinutes": 45,
@@ -72,12 +83,12 @@
       "num": 1,
       "title": "State, Data & Offline-First",
       "tagline": "Drawing the right state boundaries, then making the app work with no network at all",
-      "days": "Days 5–9",
+      "days": "Days 6–10",
       "color": "#5fb4a2",
       "modules": [
         {
           "id": "m1-1",
-          "day": 5,
+          "day": 6,
           "title": "Drawing the state boundary",
           "summary": "Local component state, global client state and server state — the three-way split most RN codebases never make explicit.",
           "estMinutes": 65,
@@ -88,7 +99,7 @@
         },
         {
           "id": "m1-2",
-          "day": 6,
+          "day": 7,
           "title": "Server state is a cache, not a store",
           "summary": "Why anything that originates from your API belongs in React Query/RTK Query, not Redux — and what breaks when you get this backwards.",
           "estMinutes": 70,
@@ -100,7 +111,7 @@
         },
         {
           "id": "m1-3",
-          "day": 7,
+          "day": 8,
           "title": "Choosing a local-first database",
           "summary": "SQLite, WatermelonDB and MMKV — what each is actually for, and how to pick without defaulting to whichever one a blog post liked.",
           "estMinutes": 70,
@@ -112,7 +123,7 @@
         },
         {
           "id": "m1-4",
-          "day": 8,
+          "day": 9,
           "title": "The offline-first sync engine",
           "summary": "Client-generated IDs, optimistic inserts, an outbox queue, and the conflict-resolution rule you have to be able to defend out loud.",
           "estMinutes": 90,
@@ -124,7 +135,7 @@
         },
         {
           "id": "m1-5",
-          "day": 9,
+          "day": 10,
           "title": "Checkpoint: design an offline mutation queue",
           "summary": "Walk through send → queue → retry → reconcile for a record two people can edit at once, cold, no notes.",
           "estMinutes": 45,
@@ -140,12 +151,12 @@
       "num": 2,
       "title": "Native Platform Depth",
       "tagline": "The layer below the JS layer — native modules, push, deep links, and the client-side security that actually matters",
-      "days": "Days 10–13",
+      "days": "Days 11–14",
       "color": "#5a9bd5",
       "modules": [
         {
           "id": "m2-1",
-          "day": 10,
+          "day": 11,
           "title": "When JavaScript isn't enough",
           "summary": "Deciding when a problem needs a native module, and the thread-safety questions that decision brings with it.",
           "estMinutes": 65,
@@ -156,7 +167,7 @@
         },
         {
           "id": "m2-2",
-          "day": 11,
+          "day": 12,
           "title": "Building a TurboModule end to end",
           "summary": "A TypeScript spec, Codegen's generated interface, and a real implementation in both Swift and Kotlin.",
           "estMinutes": 90,
@@ -169,7 +180,7 @@
         },
         {
           "id": "m2-3",
-          "day": 12,
+          "day": 13,
           "title": "Push notifications and deep links, properly",
           "summary": "APNs/FCM token lifecycle, silent pushes, and universal/app links architected so they survive a cold start.",
           "estMinutes": 70,
@@ -181,7 +192,7 @@
         },
         {
           "id": "m2-4",
-          "day": 13,
+          "day": 14,
           "title": "Securing the client",
           "summary": "Keychain/Keystore, certificate pinning, refresh-token rotation — and why AsyncStorage is never the answer for a secret.",
           "estMinutes": 65,
@@ -197,12 +208,12 @@
       "num": 3,
       "title": "Scaling Codebases & Teams",
       "tagline": "What changes when a codebase outgrows one team and a release outgrows the app store's patience",
-      "days": "Days 14–17",
+      "days": "Days 15–18",
       "color": "#8862a8",
       "modules": [
         {
           "id": "m3-1",
-          "day": 14,
+          "day": 15,
           "title": "Feature folders over type folders",
           "summary": "Structuring by domain instead of by components/hooks/screens, and when a monorepo earns its complexity.",
           "estMinutes": 65,
@@ -214,7 +225,7 @@
         },
         {
           "id": "m3-2",
-          "day": 15,
+          "day": 16,
           "title": "A design system is a product",
           "summary": "Shared components, versioned tokens, and the ownership model that keeps a design system from rotting in month three.",
           "estMinutes": 65,
@@ -225,7 +236,7 @@
         },
         {
           "id": "m3-3",
-          "day": 16,
+          "day": 17,
           "title": "OTA vs the app store",
           "summary": "EAS Update/CodePush vs a full release, staged rollouts, and feature flags — deciding what can ship tonight and what can't.",
           "estMinutes": 70,
@@ -237,7 +248,7 @@
         },
         {
           "id": "m3-4",
-          "day": 17,
+          "day": 18,
           "title": "The testing pyramid, at the right altitude",
           "summary": "Unit tests for logic, component tests for behaviour, and why your E2E suite (Detox/Maestro) should cover far less than you think.",
           "estMinutes": 70,
@@ -253,12 +264,12 @@
       "num": 4,
       "title": "Product, Growth & AI-Assisted Engineering",
       "tagline": "The differentiators most “senior RN” candidates can't speak to",
-      "days": "Days 18–21",
+      "days": "Days 19–22",
       "color": "#c76f4e",
       "modules": [
         {
           "id": "m4-1",
-          "day": 18,
+          "day": 19,
           "title": "Designing an event taxonomy",
           "summary": "Naming conventions and property schemas for product analytics (PostHog-style), and how event explosion happens.",
           "estMinutes": 65,
@@ -270,7 +281,7 @@
         },
         {
           "id": "m4-2",
-          "day": 19,
+          "day": 20,
           "title": "Funnels, retention, and growth-loop thinking",
           "summary": "Reading a growth dashboard like an engineer who can also instrument the fix, not just read the chart.",
           "estMinutes": 65,
@@ -282,7 +293,7 @@
         },
         {
           "id": "m4-3",
-          "day": 20,
+          "day": 21,
           "title": "Feature flags and experiments as an engineering discipline",
           "summary": "Staged rollouts, A/B tests, and the interaction between experimentation and the OTA strategy from Phase 3.",
           "estMinutes": 65,
@@ -294,7 +305,7 @@
         },
         {
           "id": "m4-4",
-          "day": 21,
+          "day": 22,
           "title": "Claude Code as a lead-level differentiator",
           "summary": "AI-assisted engineering workflows that actually ship — code review agents, scaffolding, migration work — told as a real story, not a demo.",
           "estMinutes": 75,
@@ -311,12 +322,12 @@
       "num": 5,
       "title": "System Design Mastery",
       "tagline": "Three full case studies, each worked the way a senior/lead interview actually grades them",
-      "days": "Days 22–25",
+      "days": "Days 23–26",
       "color": "#b0413e",
       "modules": [
         {
           "id": "m5-1",
-          "day": 22,
+          "day": 23,
           "title": "Case study: design a WhatsApp-style chat app",
           "summary": "Client-generated message IDs, optimistic send, delivery receipts, offline queueing, and group fan-out at scale.",
           "estMinutes": 90,
@@ -328,7 +339,7 @@
         },
         {
           "id": "m5-2",
-          "day": 23,
+          "day": 24,
           "title": "Case study: design an offline-first field-service app",
           "summary": "A full shift with zero connectivity, field-level conflict resolution, and resumable sync that survives a mid-sync interruption.",
           "estMinutes": 90,
@@ -340,7 +351,7 @@
         },
         {
           "id": "m5-3",
-          "day": 24,
+          "day": 25,
           "title": "Case study: design a TikTok-style video feed",
           "summary": "The player-pool pattern that is the entire answer, prefetching, memory eviction on mid-tier Android, and optimistic interactions.",
           "estMinutes": 90,
@@ -352,7 +363,7 @@
         },
         {
           "id": "m5-4",
-          "day": 25,
+          "day": 26,
           "title": "Checkpoint: a cold system-design mock",
           "summary": "Pick one of the three case studies at random and work it end to end out loud, 35–40 minutes, no notes.",
           "estMinutes": 45,
@@ -368,12 +379,12 @@
       "num": 6,
       "title": "Build Your Proof Points",
       "tagline": "Three artifacts that prove what a resume claim can't",
-      "days": "Days 26–28",
+      "days": "Days 27–29",
       "color": "#d4a13a",
       "modules": [
         {
           "id": "m6-1",
-          "day": 26,
+          "day": 27,
           "title": "Ship a performance before/after write-up",
           "summary": "Profile a real SameGen perf problem, fix it, and document problem → method → root cause → fix → numbers.",
           "estMinutes": 90,
@@ -385,7 +396,7 @@
         },
         {
           "id": "m6-2",
-          "day": 27,
+          "day": 28,
           "title": "Publish a public TurboModule",
           "summary": "Package Phase 2's TurboModule as an open-source npm package with a real README — the single artifact that proves native depth.",
           "estMinutes": 90,
@@ -397,7 +408,7 @@
         },
         {
           "id": "m6-3",
-          "day": 28,
+          "day": 29,
           "title": "Ship an AI feature with evals",
           "summary": "A small AI-powered feature plus a real eval set — the evals are the differentiator, not the feature.",
           "estMinutes": 90,
@@ -412,15 +423,15 @@
     {
       "id": "p7",
       "num": 7,
-      "title": "Leadership & the Path to VP of Mobile",
+      "title": "Leadership & Becoming the Go-To for Mobile",
       "tagline": "What actually changes between leading a team and owning the function",
-      "days": "Days 29–30",
+      "days": "Days 30–31",
       "color": "#c14a5e",
       "modules": [
         {
           "id": "m7-1",
-          "day": 29,
-          "title": "From Lead to VP: what actually changes",
+          "day": 30,
+          "title": "From lead to go-to mobile authority: what actually changes",
           "summary": "Org design, hiring, and exercising influence once you stop personally writing most of the code.",
           "estMinutes": 70,
           "type": "lesson",
@@ -430,9 +441,9 @@
         },
         {
           "id": "m7-2",
-          "day": 30,
-          "title": "Checkpoint: your own 12-month roadmap to VP of Mobile",
-          "summary": "Write the roadmap, not just answer questions about one — gaps, proof points still needed, and the title conversations to start having.",
+          "day": 31,
+          "title": "Checkpoint: your 12-month roadmap to becoming the go-to for mobile",
+          "summary": "Write the roadmap, not just answer questions about one — gaps, proof points still needed, and the conversations to start having.",
           "estMinutes": 60,
           "type": "checkpoint",
           "tags": [

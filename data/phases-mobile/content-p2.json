@@ -1,0 +1,301 @@
+{
+  "phaseId": "p2",
+  "modules": {
+    "m2-1": {
+      "content": "## The problem\n\nA feature needs something JavaScript can't do well: background location every 30 seconds, a hardware SDK from a vendor, an image filter running at 60 fps on a camera stream. Someone suggests \"just find a library.\" The library is unmaintained, doesn't support the New Architecture, and blocks the next React Native upgrade for six months. Or the opposite: someone writes a native module for something a JS library would have done in an afternoon, and now the team owns Swift and Kotlin code nobody else can maintain.\n\n## The idea\n\nGoing native is a cost-benefit decision with three honest reasons to pay the cost:\n\n1. **Platform APIs JS can't reach.** Background tasks, Bluetooth, HealthKit, Wallet, widgets, App Intents, a vendor's native SDK.\n2. **Performance on hot paths.** Per-frame work (camera frames, audio, large image processing) where crossing into JS each frame is too slow, or heavy CPU work that would block the JS thread.\n3. **Synchronous access.** Reading something at startup or during render with no async round-trip. Under the New Architecture, TurboModules can expose synchronous methods through JSI, which the old Bridge couldn't.\n\nBefore writing one, check in order: Expo SDK modules → a maintained community library with New Architecture support (check React Native Directory) → an Expo Module (the Expo Modules API is the easiest way to write your own, in Swift and Kotlin) → a raw TurboModule when you need full control.\n\nThen the questions going native brings with it, the ones that catch teams out:\n\n- **Which thread does this run on?** Native methods may run on a background queue; touching UIKit or Android Views from there crashes. UI work must hop to the main thread.\n- **Who owns the lifecycle?** A sensor listener or socket started from JS must be stopped when the JS side goes away, or it leaks and drains the battery.\n- **How do events get back to JS?** Callbacks for one-off results, promises for async results, event emitters for streams, with JS-side subscriptions cleaned up on unmount.\n- **Who maintains it?** Two native languages, two build systems, two OS-upgrade cycles a year.\n\n## In practice\n\nA decision record for \"background location for a delivery app\":\n\n```\nNeed:       location every 30 s while a delivery is active, app backgrounded\nJS-only?    No — background execution is an OS capability\nLibrary?    expo-location (background mode + TaskManager) covers it → use it\nCustom?     Only if we need geofencing behaviour it lacks\nThreading:  location callbacks arrive off the JS thread; batch and send to JS\nLifecycle:  start on \"delivery started\", stop on \"delivered\" AND on logout\nBattery:    distance filter of 50 m; accuracy \"balanced\", not \"best\"\n```\n\nNote the answer was \"use the library,\" and that's often right. The lead-level skill is the reasoning, plus knowing when the library stops being enough.\n\nWhen you do write native code, keep the JS-facing surface small and typed: a few coarse methods (`startTracking(options)`, `stopTracking()`, an `onLocation` event), not a thin wrapper over every native call. Every method crossing the boundary is API you'll maintain forever.\n\n## In your world\n\nAt SameGen or any app of that size, the realistic native work is integrating vendor SDKs, adding a widget or share extension, and fixing one hot path. Interviews for lead roles rarely ask you to write Swift live. They ask how you decide, how you keep it maintainable, and how you avoid a native module blocking upgrades. Tomorrow you'll build one so the answer comes from experience.\n\n## Watch out\n\n- **New Architecture compatibility.** Check every native dependency before adopting it. One old-architecture-only library can block an RN upgrade.\n- **UI work off the main thread** crashes on iOS and throws on Android. Dispatch to the main queue or UI thread explicitly.\n- **Leaked listeners.** Every subscribe needs an unsubscribe in a `useEffect` cleanup, and the native side should stop work when the last listener is removed.\n- **Chatty APIs.** Hundreds of tiny calls per second across the boundary waste the gains. Batch on the native side.",
+      "tasks": [
+        "Pick three native dependencies in a real app (work or rn-lab) and check each one's New Architecture support on React Native Directory.",
+        "Write a decision record in notes/p2.md for a feature that might need native code: need, JS-only option, library option, threading, lifecycle, battery.",
+        "Read the Expo Modules API overview and write down, in two sentences, when you'd choose it over a raw TurboModule.",
+        "Find one native-to-JS event stream in a library you use and locate where its JS subscription is removed on unmount."
+      ],
+      "quiz": [
+        {
+          "q": "Which is the strongest reason to write a native module?",
+          "options": [
+            "JavaScript feels slower",
+            "The feature needs a platform API or per-frame hot path JS can't handle",
+            "To avoid using TypeScript",
+            "To reduce bundle size"
+          ],
+          "answer": 1,
+          "explain": "Native code costs maintenance in two languages; it's justified by platform access, hot-path performance or synchronous access."
+        },
+        {
+          "q": "A native method updates a UIView from a background queue and the app crashes intermittently. Why?",
+          "options": [
+            "The bridge is too slow",
+            "UIKit must only be touched from the main thread",
+            "Swift doesn't support background queues",
+            "The view isn't memoized"
+          ],
+          "answer": 1,
+          "explain": "UI frameworks on both platforms are single-threaded. UI updates must be dispatched to the main thread."
+        },
+        {
+          "q": "What does the New Architecture make possible that the old Bridge didn't?",
+          "options": [
+            "Writing modules in Kotlin",
+            "Synchronous native calls through JSI",
+            "Using Swift at all",
+            "Running JS on the UI thread by default"
+          ],
+          "answer": 1,
+          "explain": "JSI lets TurboModules expose synchronous methods. The old Bridge was asynchronous-only."
+        },
+        {
+          "q": "Before writing a custom native module, what should you check first?",
+          "options": [
+            "Whether the Expo SDK or a maintained New-Architecture-ready library already covers it",
+            "Whether Swift or Objective-C is faster",
+            "The app store review guidelines",
+            "Whether Hermes is enabled"
+          ],
+          "answer": 0,
+          "explain": "The cheapest native code to maintain is the code you don't write."
+        }
+      ],
+      "resources": [
+        {
+          "label": "Expo Modules API — Overview",
+          "url": "https://docs.expo.dev/modules/overview/"
+        },
+        {
+          "label": "React Native — Native Modules (Turbo Native Modules)",
+          "url": "https://reactnative.dev/docs/turbo-native-modules-introduction"
+        },
+        {
+          "label": "React Native Directory",
+          "url": "https://reactnative.directory/"
+        },
+        {
+          "label": "Expo Location — background location",
+          "url": "https://docs.expo.dev/versions/latest/sdk/location/"
+        }
+      ]
+    },
+    "m2-2": {
+      "content": "## The problem\n\nYou can explain TurboModules and Codegen in an interview. But \"I've read about it\" and \"I've shipped one\" sound different to an interviewer, and the difference shows in the follow-ups: where does the generated code live, what happens when the spec changes, how does an error in Kotlin reach JavaScript? Today you build one end to end, in both languages, and the answers stop being guesses.\n\n## The idea\n\nA TurboModule has four layers:\n\n1. **The spec**: a TypeScript file describing the module's methods. This is the contract.\n2. **Codegen**: at build time it reads the spec and generates native interfaces (an Objective-C++ protocol for iOS, an abstract Java/Kotlin class for Android) plus the C++ glue that exposes them through JSI.\n3. **Native implementations**: your Swift (or Objective-C) and Kotlin classes implementing those generated interfaces.\n4. **The JS accessor**: `TurboModuleRegistry.getEnforcing('Name')` returns a typed object whose methods call straight into native code via JSI, with no JSON serialization.\n\nBecause the interfaces are *generated from the spec*, a mismatch (wrong argument type, missing method) fails at compile time instead of crashing at runtime. That type safety across the boundary is the practical win over the old Bridge, on top of speed.\n\n## In practice\n\nBuild a small but real module: `DeviceInfoPlus` with one synchronous method and one async method.\n\n```ts\n// specs/NativeDeviceInfoPlus.ts\nimport type { TurboModule } from 'react-native';\nimport { TurboModuleRegistry } from 'react-native';\n\nexport interface Spec extends TurboModule {\n  getBatteryLevel(): number;            // synchronous through JSI\n  getFreeDiskBytes(): Promise; // resolves to a number (bytes); in your real file, type it Promise of number\n}\n\nexport default TurboModuleRegistry.getEnforcing('DeviceInfoPlus') as Spec;\n```\n\nRegister the spec for Codegen in `package.json` under `codegenConfig` (name, type `modules`, `jsSrcsDir`), then implement:\n\n- **Android (Kotlin)**: a class extending the generated `NativeDeviceInfoPlusSpec`, reading `BatteryManager` for the sync method and `StatFs` for disk space, resolving the promise or rejecting it with a code and message. Register it in a `BaseReactPackage`.\n- **iOS (Swift + a thin Objective-C++ shim)**: the shim conforms to the generated protocol and forwards to a Swift class reading `UIDevice.current.batteryLevel` (enable battery monitoring first) and the file system's free capacity.\n\nThen test the boundary on purpose:\n\n- Throw on the native side and watch how a rejected promise arrives in JS (`error.code`, `error.message`).\n- Change the spec (add a parameter) without updating native code and watch the build fail. That failure is the feature.\n- Call the sync method in a render and confirm it returns without `await`.\n\nIf raw TurboModule setup fights you for more than an hour, build the same module with the Expo Modules API first, then come back. The concepts are identical and you'll have a working baseline.\n\n## In your world\n\nThis is the first half of the Phase 6 \"public TurboModule\" portfolio build (Day 28). Keep this module in `rn-lab` with a README covering the spec, the threading choices and the error contract. Day 28 turns it into a published package. Few RN engineers have written native code on both platforms for the New Architecture, so this is a real differentiator on a lead-level CV.\n\n## Watch out\n\n- **Forgetting to rebuild.** Codegen runs during the native build; JS reloads won't pick up spec changes. Rebuild the app (`npx expo run:android`) after editing the spec.\n- **Blocking with sync methods.** A synchronous method runs on the JS thread. Keep it to microseconds; anything slow must be async.\n- **iOS battery level returns -1** unless `isBatteryMonitoringEnabled` is set first, a classic \"works on Android only\" bug.\n- **Error contract.** Decide error codes up front (`E_NO_PERMISSION`, `E_UNAVAILABLE`) so JS can branch on them, not on message strings.",
+      "tasks": [
+        "Write the NativeDeviceInfoPlus spec in rn-lab and register it in package.json codegenConfig.",
+        "Implement getBatteryLevel (sync) and getFreeDiskBytes (async) in Kotlin; rebuild and call both from a screen.",
+        "Implement the same module on iOS (Swift with an Objective-C++ shim conforming to the generated protocol); remember to enable battery monitoring.",
+        "Make the native side reject with a custom error code and handle that code in JS.",
+        "Add a parameter to the spec without changing native code, confirm the build fails, then fix it; note what failed and where in notes/p2.md.",
+        "Write a README section for the module: spec, threading, error codes, platform quirks."
+      ],
+      "quiz": [
+        {
+          "q": "What does Codegen generate from your TypeScript spec?",
+          "options": [
+            "Your Swift and Kotlin implementations",
+            "Native interfaces/protocols plus the C++ JSI glue your implementations must conform to",
+            "A JavaScript polyfill",
+            "Unit tests"
+          ],
+          "answer": 1,
+          "explain": "Codegen produces the typed native interfaces and binding code; you still write the implementations."
+        },
+        {
+          "q": "You add a parameter to the spec but don't change the Kotlin class. What happens?",
+          "options": [
+            "The app crashes when the method is called",
+            "The native build fails because the class no longer matches the generated interface",
+            "The parameter is silently ignored",
+            "Metro shows a warning"
+          ],
+          "answer": 1,
+          "explain": "That compile-time mismatch is the type-safety win of generated interfaces."
+        },
+        {
+          "q": "Where does a synchronous TurboModule method execute?",
+          "options": [
+            "On a background thread",
+            "On the JS thread, blocking it until it returns",
+            "On the UI thread only",
+            "On the Shadow thread"
+          ],
+          "answer": 1,
+          "explain": "Synchronous calls block the JS thread, so they must be very fast."
+        },
+        {
+          "q": "Spec changes aren't showing up after reloading JS. Why?",
+          "options": [
+            "Hermes caches the spec",
+            "Codegen runs during the native build, so the app must be rebuilt",
+            "The spec file must be renamed",
+            "TurboModules can't change after install"
+          ],
+          "answer": 1,
+          "explain": "JS reload doesn't rerun Codegen or recompile native code."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — Turbo Native Modules",
+          "url": "https://reactnative.dev/docs/turbo-native-modules-introduction"
+        },
+        {
+          "label": "React Native — Codegen",
+          "url": "https://reactnative.dev/docs/the-new-architecture/what-is-codegen"
+        },
+        {
+          "label": "Expo Modules API — Get started",
+          "url": "https://docs.expo.dev/modules/get-started/"
+        },
+        {
+          "label": "React Native New Architecture working group",
+          "url": "https://github.com/reactwg/react-native-new-architecture"
+        }
+      ]
+    },
+    "m2-3": {
+      "content": "## The problem\n\nPush notifications \"work\" in testing and fail in production in a dozen quiet ways: tokens that stopped being valid after a reinstall, a tap on a notification that opens the app to the home screen instead of the chat, a deep link that works when the app is running but not from a cold start, an Android 13+ user who was never asked for permission. None of these show up as crashes. They show up as falling engagement.\n\n## The idea\n\nTreat push and deep links as one system with three parts.\n\n**Token lifecycle.** The device gets a token from APNs (iOS) or FCM (Android); Expo's push service can wrap both. The token is per install and can change: on reinstall, restore to a new phone, or when the OS rotates it. So: register on every launch (not only the first), send the token to your server with the user ID and platform, overwrite the old one, and delete tokens the push provider reports as invalid. A user can have several devices; the server stores many tokens per user.\n\n**Notification types.** *Visible* notifications show in the tray. *Data-only / silent* pushes wake the app briefly to sync (iOS throttles these heavily, so never rely on them for anything critical). On Android, notification channels set importance per category and the user can mute each, so define them deliberately (\"Messages\", \"Reminders\", \"Marketing\").\n\n**Routing.** Every notification carries a route (`/chat/123`), not just text. The same router handles three entry points: app in foreground (show an in-app banner, maybe navigate), app in background (tap brings it forward, navigate), app killed (cold start: read the launch notification *after* navigation and auth are ready, then navigate). Deep links (`myapp://chat/123`) and universal/app links (`https://myapp.com/chat/123`) should go through that same router, so one table maps URLs to screens.\n\n## In practice\n\n```ts\n// One routing function for notifications, deep links and universal links\nfunction routeFor(url) {\n  const { path, queryParams } = Linking.parse(url);\n  if (path?.startsWith('chat/')) return { screen: 'Chat', params: { id: path.split('/')[1] } };\n  if (path === 'settings') return { screen: 'Settings' };\n  return null; // unknown: land on home, log it\n}\n\n// Cold start: wait until navigation and auth are ready, then route once\nuseEffect(() => {\n  if (!navReady || !authReady) return;\n  Notifications.getLastNotificationResponseAsync().then((res) => {\n    const url = res?.notification.request.content.data?.url;\n    const route = url && routeFor(url);\n    if (route) navigation.navigate(route.screen, route.params);\n  });\n}, [navReady, authReady]);\n```\n\nExpo Router does much of the URL-to-screen mapping for you through file-based routes. You still own the cold-start timing and the auth gate.\n\nFor universal links (iOS) and app links (Android) you host a verification file on your domain (`apple-app-site-association` and `assetlinks.json`) so the OS opens your app instead of the browser. When it fails, links silently open in Safari or Chrome, so test on a real device.\n\nAsk for notification permission at a moment that explains its value (\"Get notified when your order ships?\"), not on first launch. On Android 13+ it's a runtime permission like iOS, and a declined prompt is very hard to recover.\n\n## In your world\n\nFor a community product like SameGen, push is a core retention lever. Being able to say \"we register tokens every launch, prune invalid ones on the provider's receipt, route every notification through the same router as deep links, and measure tap-through per channel\" is the kind of operational detail that marks a lead. It also connects to Phase 4: notification opens are a funnel you instrument.\n\n## Watch out\n\n- **Navigating before the navigator is mounted** on cold start drops the route silently. Gate on readiness.\n- **Deep links that skip auth.** A link to a private screen must pass through the login gate and resume after login.\n- **Stale tokens** inflate \"sent\" numbers while delivery quietly falls. Process provider receipts and delete invalid tokens.\n- **Asking for permission on first launch** gets the most refusals. Ask in context.",
+      "tasks": [
+        "In rn-lab, set up expo-notifications, register the push token on every launch and log it; send yourself a push with the Expo push tool.",
+        "Add a single routeFor(url) function and route a notification tap to a detail screen in all three states: foreground, background and killed.",
+        "Configure a deep link scheme and open myapp://chat/42 from the terminal (npx uri-scheme open) in both warm and cold start.",
+        "Create two Android notification channels with different importance and confirm they appear separately in system settings.",
+        "Move the permission prompt behind an in-context explanation screen and note the copy you used in notes/p2.md."
+      ],
+      "quiz": [
+        {
+          "q": "Why register the push token on every launch, not just the first?",
+          "options": [
+            "To keep the app warm",
+            "Tokens can change after reinstall, restore or OS rotation, so the server must always hold the current one",
+            "APNs requires it",
+            "To increase notification priority"
+          ],
+          "answer": 1,
+          "explain": "Tokens aren't permanent. Re-registering keeps the server's copy current."
+        },
+        {
+          "q": "A notification tap from a killed app lands on the home screen instead of the chat. Most likely cause?",
+          "options": [
+            "The payload had no title",
+            "The app tried to navigate before the navigator (or auth) was ready on cold start",
+            "Silent pushes are disabled",
+            "The token expired"
+          ],
+          "answer": 1,
+          "explain": "Cold-start routing must wait for navigation and auth readiness."
+        },
+        {
+          "q": "Why shouldn't critical sync depend on silent (data-only) pushes on iOS?",
+          "options": [
+            "They're encrypted",
+            "iOS throttles and may not deliver them, especially for apps the user rarely opens",
+            "They only work on Wi-Fi",
+            "They require a paid account"
+          ],
+          "answer": 1,
+          "explain": "Background pushes are best-effort and heavily throttled."
+        },
+        {
+          "q": "Universal links open in Safari instead of the app. What's the usual cause?",
+          "options": [
+            "The app is too large",
+            "The apple-app-site-association file or associated domains entitlement is missing or wrong",
+            "Hermes isn't enabled",
+            "The link uses https"
+          ],
+          "answer": 1,
+          "explain": "iOS verifies the domain file before handing links to the app; when it fails, links fall back to the browser."
+        }
+      ],
+      "resources": [
+        {
+          "label": "Expo — Push notifications overview",
+          "url": "https://docs.expo.dev/push-notifications/overview/"
+        },
+        {
+          "label": "Expo — Linking overview",
+          "url": "https://docs.expo.dev/linking/overview/"
+        },
+        {
+          "label": "Firebase Cloud Messaging",
+          "url": "https://firebase.google.com/docs/cloud-messaging"
+        },
+        {
+          "label": "Android — Notification channels",
+          "url": "https://developer.android.com/develop/ui/views/notifications/channels"
+        }
+      ]
+    },
+    "m2-4": {
+      "content": "## The problem\n\nA security review of a typical React Native app finds the refresh token in AsyncStorage, API keys for third-party services in the JS bundle, no certificate pinning, and logs that print full request bodies in release builds. None of it was malicious. Each was the easiest thing that worked. On a rooted phone or with a decompiled APK, each one is readable in minutes.\n\n## The idea\n\nStart from one hard fact: **everything shipped in the app is public.** The JS bundle, native code and config can all be extracted. Mobile security is about what you put on the device and how you protect it at rest and in transit.\n\n**Secrets at rest.** Tokens go in the OS secure store: Keychain on iOS, Keystore-backed encrypted storage on Android, via `expo-secure-store` or `react-native-keychain`. AsyncStorage and MMKV (unencrypted) are plain files. Never put true secrets (a payment provider's secret key, an admin key) in the app at all. Anything that must stay secret stays on your server, and the app calls your server.\n\n**Auth tokens.** Short-lived access tokens (minutes) plus a refresh token. **Refresh-token rotation**: each refresh returns a *new* refresh token and invalidates the old one. If an old one is ever reused, the server treats it as theft and revokes the whole session family. On the client, a single in-flight refresh is shared: when five requests get 401 at once, one refresh happens and the other four wait for it.\n\n**In transit.** HTTPS everywhere (iOS ATS and Android's network security config enforce it). **Certificate pinning** makes the app trust only your server's certificate or public key, defeating interception on compromised networks or devices. The operational cost is real: pin the public key, ship a backup pin, and have a plan for rotation, or a certificate renewal locks every installed app out.\n\n**On the device.** Strip logs in release builds. Hide sensitive screens in the app switcher. Consider jailbreak/root detection and app attestation (App Attest, Play Integrity) for high-risk actions like payments, and treat the results as signals for the server, not as a wall.\n\n## In practice\n\n```ts\n// One shared refresh: concurrent 401s wait for a single refresh call\nlet refreshing = null;\n\nasync function authedFetch(url, opts) {\n  let res = await fetch(url, withToken(opts, await getAccessToken()));\n  if (res.status !== 401) return res;\n\n  refreshing ??= refreshTokens().finally(() => { refreshing = null; });\n  await refreshing; // stores the NEW refresh token in SecureStore (rotation)\n  return fetch(url, withToken(opts, await getAccessToken()));\n}\n```\n\n`refreshTokens()` reads the refresh token from SecureStore, calls `/auth/refresh`, and saves *both* returned tokens. If refresh fails with \"invalid\", clear everything and send the user to login.\n\nUse the OWASP Mobile Application Security Verification Standard (MASVS) as a checklist rather than inventing one. It's what security reviewers and enterprise customers will hold you to.\n\n## In your world\n\nThe go-to person for mobile is who gets asked \"is our app secure?\" by a customer's security team. A strong answer goes layer by layer: storage, tokens, transport, device, and what's monitored. For SameGen, the realistic first steps are usually moving tokens to secure storage, adding rotation and the shared refresh, and stripping release logs. Small changes with a large effect.\n\n## Watch out\n\n- **\"Hiding\" API keys** with obfuscation or env files baked into the bundle. If the app can read it, so can an attacker. Proxy through your server.\n- **Pinning without a rotation plan** turns a routine certificate renewal into an outage for every installed version.\n- **Refresh races.** Without a shared in-flight refresh, parallel 401s each rotate the token, and all but one get revoked, logging the user out at random.\n- **Sensitive data in crash reports and analytics.** Scrub tokens, emails and message bodies before they reach Sentry or PostHog.",
+      "tasks": [
+        "In rn-lab, store an access and refresh token pair in expo-secure-store and confirm nothing auth-related is in AsyncStorage or MMKV.",
+        "Implement authedFetch with a single shared in-flight refresh; fire five requests with an expired token and confirm exactly one refresh call.",
+        "Add a mock /auth/refresh to your test server that rotates refresh tokens and revokes the session when an old one is reused.",
+        "Configure release builds to strip console logs (babel transform-remove-console or equivalent) and verify in a release build.",
+        "Read the OWASP MASVS categories and score rn-lab (or a work app) against STORAGE, CRYPTO, AUTH and NETWORK in notes/p2.md."
+      ],
+      "quiz": [
+        {
+          "q": "Where should a refresh token be stored in a React Native app?",
+          "options": [
+            "AsyncStorage",
+            "MMKV without encryption",
+            "Keychain/Keystore via a secure storage library",
+            "The JS bundle"
+          ],
+          "answer": 2,
+          "explain": "Only the OS-backed secure store protects secrets at rest."
+        },
+        {
+          "q": "What does refresh-token rotation let the server detect?",
+          "options": [
+            "Slow networks",
+            "Reuse of an old refresh token, signalling theft, so the whole session can be revoked",
+            "Expired access tokens",
+            "Jailbroken devices"
+          ],
+          "answer": 1,
+          "explain": "Each refresh issues a new token; reuse of a retired one is a theft signal."
+        },
+        {
+          "q": "Five API calls get 401 at the same moment. What should the client do?",
+          "options": [
+            "Refresh five times in parallel",
+            "Share one in-flight refresh and retry all five after it completes",
+            "Log the user out",
+            "Retry each with the old token"
+          ],
+          "answer": 1,
+          "explain": "Parallel refreshes with rotation revoke each other; one shared refresh avoids it."
+        },
+        {
+          "q": "What is the main operational risk of certificate pinning?",
+          "options": [
+            "Slower requests",
+            "A certificate or key rotation without a backup pin locks out every installed app",
+            "It breaks HTTPS",
+            "App store rejection"
+          ],
+          "answer": 1,
+          "explain": "Pin public keys, ship backup pins and plan rotation before you need it."
+        }
+      ],
+      "resources": [
+        {
+          "label": "OWASP MASVS",
+          "url": "https://mas.owasp.org/MASVS/"
+        },
+        {
+          "label": "React Native — Security",
+          "url": "https://reactnative.dev/docs/security"
+        },
+        {
+          "label": "Expo SecureStore",
+          "url": "https://docs.expo.dev/versions/latest/sdk/securestore/"
+        },
+        {
+          "label": "OWASP Mobile Top 10",
+          "url": "https://owasp.org/www-project-mobile-top-10/"
+        }
+      ]
+    }
+  }
+}

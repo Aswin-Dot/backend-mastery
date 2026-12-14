@@ -33,10 +33,22 @@ jobs:
         with:
           node-version: "20"
 
-      - name: Compute and post today's plan
+      - name: Compute and post today's plan — Backend Mastery
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           NTFY_TOPIC: ${{ vars.NTFY_TOPIC }}
           DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+        run: node scripts/daily-plan.mjs
+
+      # Each extra track posts its own labelled comment to the same issue.
+      # It stays quiet until that track has a start date set in its Settings.
+      - name: Compute and post today's plan — Mobile Architecture Mastery
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          NTFY_TOPIC: ${{ vars.NTFY_TOPIC }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '' }}
+          TRACK: mobile
         run: node scripts/daily-plan.mjs

@@ -11,13 +11,13 @@ The site holds more than one independent learning track now — each its own out
 | Track | Path | Days | What it covers |
 |---|---|---|---|
 | **Backend Mastery** | `#/` (default) | 45 | Mobile developer → backend engineer: Node/Express, PostgreSQL + Supabase, five practice projects, NestJS, a real production codebase, DevOps, AWS, system design. |
-| **Mobile Architecture Mastery** | `#/t/mobile` | 30 | Engineering Lead → VP-of-Mobile-caliber architect: the React Native New Architecture, offline-first data, native modules, scaling a codebase and a team, product/growth instrumentation, three full system-design case studies, three portfolio-grade build projects, and the leadership judgment the next title actually tests. |
+| **Mobile Architecture Mastery** | `#/t/mobile` | 31 | Engineering Lead → the go-to authority for everything mobile (with the breadth of knowledge a VP or Head of Mobile would need): a Day 1 setup module, the React Native New Architecture, offline-first data, native modules, scaling a codebase and a team, product/growth instrumentation, three full system-design case studies, three portfolio-grade build projects, and the leadership judgment that role actually tests. |
 
 Adding a third track means: a new `outline-<id>.json`, a new `phases-<id>/` content directory, a new entry in `data/tracks.json` with its own `progressKey` and `progressFile`, and a `basePath` of `t/<id>` — the router, the store, and every view already generalize over that.
 
-**Mobile Architecture Mastery's content status:** the full 30-day, 8-phase outline is written. Phase 0 (RN internals & New Architecture), Phase 5 (the three system-design case studies), Phase 6 (the three portfolio build projects) and Phase 7 (leadership & your own VP roadmap) have full lesson content, tasks, quizzes and resources — 13 of 30 modules. Phases 1–4 (state/offline-first, native platform depth, scaling codebases & teams, product/growth/AI-assisted engineering) are outlined with day numbers, summaries and time estimates, with their lesson content still to write — the site shows "this module's content hasn't been written yet" for those until `data/phases-mobile/content-p1.json` etc. exist, exactly like any not-yet-written Backend Mastery module always has.
+**Mobile Architecture Mastery's content status:** all 31 modules are written: a Day 1 "Start here" setup module (the `rn-lab` app, profilers, accounts, study routine), then 8 phases with full lessons, tasks, quizzes and resources — RN internals, state and offline-first, native platform depth, scaling codebases and teams, product/growth and AI-assisted engineering, three system-design case studies, three portfolio builds, and leadership.
 
-**Not yet covered for the new track:** the daily GitHub Action alert (`.github/workflows/daily-plan.yml`) still only watches Backend Mastery's `progress.json`. Mobile Architecture Mastery syncs to GitHub (backup + cross-device progress, via `progress-mobile.json`) but doesn't get its own daily nudge yet.
+**Daily alert:** the daily-plan workflow runs once per track. Mobile Architecture Mastery posts its own labelled comment to the same Daily Plan issue (via `TRACK=mobile`), starting once a Day 1 date is set in that track's Settings and synced to `progress-mobile.json`.
 
 ---
 
@@ -113,7 +113,7 @@ data/outline.json             Backend Mastery's curriculum
 data/outline-mobile.json      Mobile Architecture Mastery's curriculum
 data/phases/content-*.json    Backend Mastery module content, one file per phase
 data/phases-mobile/content-*.json  Mobile Architecture Mastery module content
-scripts/daily-plan.mjs        the daily notifier (Backend Mastery only, for now)
+scripts/daily-plan.mjs        the daily notifier — TRACK=<id> picks the track
 scripts/validate-content.mjs  content linter — --outline/--dir pick the track
 docs/content-spec.md          the style contract every module follows
 ```
