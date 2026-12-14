@@ -4,8 +4,10 @@ import { Store, hasLocalProgress, seedLocalProgress } from "./store.js";
 import { roadmapView, moduleView, settingsView } from "./views.js";
 
 const root = document.getElementById("app");
-const contentCache = new Map();
-let store = null;
+const contentCache = new Map(); // keyed "<trackId>:<phaseId>"
+const stores = new Map();       // keyed by trackId, lazily built
+let tracks = [];                // data/tracks.json's list, in display order
+let store = null;               // the Store for whichever track is on screen
 
 /* ── helpers ──────────────────────────────────────────── */
 
@@ -24,16 +26,48 @@ async function loadJson(path) {
   return res.json();
 }
 
-async function phaseContent(phaseId) {
-  if (contentCache.has(phaseId)) return contentCache.get(phaseId);
+async function phaseContent(track, phaseId) {
+  const key = `${track.id}:${phaseId}`;
+  if (contentCache.has(key)) return contentCache.get(key);
   let data = null;
   try {
-    data = await loadJson(`data/phases/content-${phaseId}.json`);
+    data = await loadJson(`${track.phasesDir}/content-${phaseId}.json`);
   } catch {
     data = { modules: {} }; // content not written yet — the view says so
   }
-  contentCache.set(phaseId, data);
+  contentCache.set(key, data);
   return data;
+}
+
+/** Find a track by id, falling back to the default (first / no basePath) track. */
+function findTrack(id) {
+  return tracks.find((t) => t.id === id) || tracks.find((t) => !t.basePath) || tracks[0];
+}
+
+/** Lazily build and cache the Store for one track. */
+async function ensureStore(trackId) {
+  const track = findTrack(trackId);
+  if (stores.has(track.id)) return stores.get(track.id);
+
+  const outline = await loadJson(track.outline);
+  if (!hasLocalProgress(track.progressKey)) {
+    try {
+      seedLocalProgress(track.progressKey, await loadJson(track.progressFile));
+    } catch {
+      /* no committed progress yet — defaults are fine */
+    }
+  }
+  const s = new Store(outline, track);
+  s.allTracks = tracks;
+  stores.set(track.id, s);
+
+  // Reconcile with the repo in the background so another device's progress shows up.
+  if (s.canSync) {
+    s.pull()
+      .then((found) => { if (found && store === s) route(); })
+      .catch(() => { /* offline or bad token — Settings surfaces it on demand */ });
+  }
+  return s;
 }
 
 /** Push progress in the background; never block the UI on the network. */
@@ -49,8 +83,12 @@ function mount(html, { scroll = true } = {}) {
   if (scroll) window.scrollTo({ top: 0, behavior: "instant" });
 }
 
+function trackHome(track) {
+  return track.basePath ? `#/${track.basePath}` : "#/";
+}
+
 function showRoadmap() {
-  document.title = "Backend Mastery — 45-Day Expedition";
+  document.title = store.outline.meta.title || store.track.title;
   mount(roadmapView(store));
 }
 
@@ -61,21 +99,22 @@ async function showModule(id) {
   if (!store.isUnlocked(id)) {
     toast(`Day ${mod.day} is still locked — finish the earlier days first, or unlock everything in Settings.`);
     // Correct the URL too, so a refresh doesn't land back on the locked module.
-    if (location.hash !== "#/") location.hash = "#/";
+    const home = trackHome(store.track);
+    if (location.hash !== home) location.hash = home;
     else showRoadmap();
     return;
   }
 
-  const pack = await phaseContent(mod.phase.id);
+  const pack = await phaseContent(store.track, mod.phase.id);
   const content = pack.modules?.[id] || null;
 
-  document.title = `${mod.title} — Backend Mastery`;
+  document.title = `${mod.title} — ${store.track.title}`;
   mount(moduleView(store, mod, content));
   if (content) wireModule(mod, content);
 }
 
 function showSettings() {
-  document.title = "Settings — Backend Mastery";
+  document.title = `Settings — ${store.track.title}`;
   mount(settingsView(store));
   wireSettings();
 }
@@ -251,12 +290,26 @@ function wireSettings() {
 }
 
 /* ── routing ──────────────────────────────────────────── */
+//
+// The default track's roadmap/module/settings stay at the root paths that
+// have always worked here (#/, #/module/:id, #/settings) — bookmarks, the
+// daily-alert links, and anything already pointing at those keep working.
+// Every other track lives under #/t/<trackId>/...
 
-function route() {
+function parseHash() {
   const hash = location.hash.replace(/^#/, "") || "/";
-  const moduleMatch = hash.match(/^\/module\/([\w.-]+)$/);
+  const trackMatch = hash.match(/^\/t\/([\w-]+)(\/.*)?$/);
+  if (trackMatch) return { trackId: trackMatch[1], rest: trackMatch[2] || "/" };
+  return { trackId: findTrack(null).id, rest: hash };
+}
+
+async function route() {
+  const { trackId, rest } = parseHash();
+  store = await ensureStore(trackId);
+
+  const moduleMatch = rest.match(/^\/module\/([\w.-]+)$/);
   if (moduleMatch) return showModule(moduleMatch[1]);
-  if (hash === "/settings") return showSettings();
+  if (rest === "/settings") return showSettings();
   return showRoadmap();
 }
 
@@ -264,15 +317,8 @@ function route() {
 
 (async function boot() {
   try {
-    const outline = await loadJson("data/outline.json");
-    if (!hasLocalProgress()) {
-      try {
-        seedLocalProgress(await loadJson("progress.json"));
-      } catch {
-        /* no committed progress yet — defaults are fine */
-      }
-    }
-    store = new Store(outline);
+    ({ tracks } = await loadJson("data/tracks.json"));
+    if (!Array.isArray(tracks) || !tracks.length) throw new Error("data/tracks.json has no tracks");
   } catch (err) {
     root.innerHTML = `<main class="wrap panel"><h1>Could not start</h1>
       <div class="notice notice--bad"><strong>${escapeText(err.message)}</strong>
@@ -281,14 +327,13 @@ function route() {
     return;
   }
 
-  window.addEventListener("hashchange", route);
-  route();
-
-  // Reconcile with the repo in the background so another device's progress shows up.
-  if (store.canSync) {
-    store
-      .pull()
-      .then((found) => { if (found) route(); })
-      .catch(() => { /* offline or bad token — Settings surfaces it on demand */ });
+  try {
+    await route();
+  } catch (err) {
+    root.innerHTML = `<main class="wrap panel"><h1>Could not start</h1>
+      <div class="notice notice--bad"><strong>${escapeText(err.message)}</strong></div></main>`;
+    return;
   }
+
+  window.addEventListener("hashchange", route);
 })();

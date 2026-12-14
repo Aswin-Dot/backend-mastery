@@ -1,0 +1,33 @@
+{
+  "_comment": "Each learning track is a fully independent path: its own outline, its own phase-content directory, its own progress file in this repo, its own localStorage keys. 'backend' keeps the exact keys/paths the site has always used, so nothing about it changes for existing progress. A track with no 'basePath' is the default track shown at the root URLs (#/, #/module/:id, #/settings); every other track lives under #/t/<id>/...",
+  "tracks": [
+    {
+      "id": "backend",
+      "basePath": "",
+      "title": "Backend Mastery",
+      "mark": "BM",
+      "eyebrow": "45 days",
+      "heroPrefix": "From mobile developer",
+      "heroEm": "backend engineer",
+      "color": "#e8a33d",
+      "outline": "data/outline.json",
+      "phasesDir": "data/phases",
+      "progressKey": "bm.progress.v1",
+      "progressFile": "progress.json"
+    },
+    {
+      "id": "mobile",
+      "basePath": "t/mobile",
+      "title": "Mobile Architecture Mastery",
+      "mark": "MA",
+      "eyebrow": "30 days",
+      "heroPrefix": "From Engineering Lead",
+      "heroEm": "VP of Mobile",
+      "color": "#6fae7d",
+      "outline": "data/outline-mobile.json",
+      "phasesDir": "data/phases-mobile",
+      "progressKey": "pt.progress.mobile.v1",
+      "progressFile": "progress-mobile.json"
+    }
+  ]
+}

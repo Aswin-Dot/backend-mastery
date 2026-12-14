@@ -1,0 +1,133 @@
+{
+  "phaseId": "p6",
+  "modules": {
+    "m6-1": {
+      "content": "## The problem\n\n\"Tell me about a performance problem you solved\" is one of the most common senior/lead interview prompts, and most candidates answer it with a vague story and no numbers — \"the app felt slow, so I optimized it, and now it's faster.\" That answer proves nothing. A reviewer can't tell whether you diagnosed the actual cause or got lucky changing something adjacent to it.\n\n## The idea\n\nThe fix is simple to state and takes real discipline to actually do: pick one real, specific perf problem, measure it properly before touching code, fix it, and measure again. The write-up that results — problem, profiling method, root cause, fix, before/after numbers — becomes your answer to that interview question for the rest of your search, with evidence instead of a vibe.\n\n## In practice\n\nPick a real candidate from SameGen: list jank during scroll, a slow cold start, or a laggy specific screen. If nothing's immediately obvious, create one deliberately in a small demo app so you have full control over the before state — a demo problem with real numbers beats a vague production anecdote with none.\n\nProfile it using the tools from Phase 0: Flipper or the React DevTools Profiler for render behavior, the Hermes sampling profiler for JS-side hot paths, and the native Perf Monitor for the JS-FPS/UI-FPS split. Write down real numbers before you change anything — \"42fps dropping to 18fps during fast scroll\" or \"3.1s from tap to first meaningful screen,\" not \"it felt laggy.\"\n\nApply one or two targeted fixes from what you already know: FlashList tuning (a correct `estimatedItemSize`, removing inline functions/objects from `renderItem`), memoization where the profiler actually shows unnecessary re-renders, moving heavy work off the JS thread, or confirming Hermes bytecode precompilation is actually in play for a cold-start fix.\n\nWrite the result as: problem (the symptom, with its original numbers) → profiling method (which tool, what it showed) → root cause (the specific mechanism, not \"it was slow\") → fix (what you changed and why that fix follows from the root cause) → before/after numbers (the same measurement, repeated after the fix).\n\n## In your world\n\nThis write-up is the single highest-leverage artifact in this whole track for interview purposes, because \"tell me about a performance problem\" comes up in nearly every senior mobile interview, and almost nobody answers it with real numbers. It also forces you to actually use the Phase 0 diagnostic skill (JS-FPS vs UI-FPS, profiling before guessing) on a real target instead of only in the abstract — which is exactly the kind of lived experience an interviewer can tell apart from a rehearsed definition.\n\n## Watch out\n\n- Don't skip the \"before\" measurement — a fix with no baseline number isn't a performance story, it's a guess that happened to work.\n- Resist fixing more than one or two things at once; if you change five things simultaneously, you can't say which one actually mattered, and neither can your interviewer follow the reasoning.\n- A synthetic demo-app problem is completely acceptable if nothing real is available — what matters is that the numbers are real, not that the app is in production.\n- Keep this write-up updateable: if you find a second, better perf story later in this track (the video-feed case study's player pool is a natural real-world target), swap it in rather than keeping your first attempt out of attachment to it.",
+      "tasks": [
+        "Pick a specific, real or deliberately-created performance problem and write down its symptom in concrete terms, not \"it feels slow.\"",
+        "Profile it with Flipper/DevTools Profiler and the Perf Monitor's JS-FPS/UI-FPS split, and record the exact before numbers.",
+        "Apply one or two targeted fixes, and re-measure using the identical method you used for the baseline.",
+        "Write the full problem → method → root cause → fix → numbers document, in the voice you'd actually use answering this question live.",
+        "Rehearse delivering this story out loud in under two minutes, since that's roughly how long a real interview gives you for it."
+      ],
+      "quiz": [
+        {
+          "q": "Why is a before/after number more valuable in an interview than saying \"I optimized it and now it's faster\"?",
+          "options": [
+            "Numbers are required by most companies' hiring policies",
+            "A number-backed story proves you diagnosed the actual cause rather than changing something adjacent and getting lucky",
+            "It's not actually more valuable, both are equally convincing",
+            "Numbers are only useful for backend performance, not mobile"
+          ],
+          "answer": 1,
+          "explain": "Without a measured baseline and a measured result using the same method, there's no way to distinguish a real fix from a coincidence — which is exactly what an interviewer is trying to tell apart."
+        },
+        {
+          "q": "Why apply only one or two fixes at a time rather than several at once?",
+          "options": [
+            "Multiple fixes always conflict with each other technically",
+            "Changing several things at once makes it impossible to say which change actually caused the improvement, undermining the whole point of measuring before and after",
+            "React Native doesn't support multiple optimizations in one release",
+            "It takes longer to apply one fix at a time, which is the real reason"
+          ],
+          "answer": 1,
+          "explain": "Isolating changes is what lets you attribute the measured improvement to a specific, explainable cause — which is the entire value of this exercise for an interview story."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — Profiling",
+          "url": "https://reactnative.dev/docs/profiling"
+        },
+        {
+          "label": "React Native — Hermes",
+          "url": "https://reactnative.dev/docs/hermes"
+        }
+      ]
+    },
+    "m6-2": {
+      "content": "## The problem\n\nMost \"senior React Native engineer\" resumes claim comfort with native code. Almost none of them link to proof. A reviewer skimming a stack of applications has no way to tell a candidate who has genuinely gone below the JS layer from one who's only ever configured a config plugin someone else wrote — unless something concrete settles it.\n\n## The idea\n\nA small, real, open-source TurboModule is that proof. It doesn't need to be ambitious — a thin native haptics wrapper, a simple native share-sheet extension, or a focused wrapper around a platform API you've actually used at work is enough. What matters is that it's genuinely yours, genuinely native on both platforms, and genuinely public.\n\n## In practice\n\nPick something small and real: not a toy \"hello world\" module, but something with one clear job that doesn't already have an obvious, well-maintained library doing it. Build it the way Phase 2 taught: a TypeScript spec file defining the interface, Codegen generating the native glue, and real implementations in Swift for iOS and Kotlin for Android — not just one platform, since the whole point is proving depth on both.\n\nPublish it as an open-source npm package with a README that actually shows installation and usage, not a placeholder. Include a short section on why you built it and what it taught you about the native layer — that's the part a reviewer who skims the code will actually read.\n\nLink it from your resume and your GitHub profile, not buried three repos deep where nobody will find it.\n\n## In your world\n\nThis is the artifact that closes the single biggest credibility gap for a \"senior React Native engineer\" title: most candidates at that level have genuinely never written native code, and most interviewers know it. A real, working, dual-platform TurboModule with a clean README does more to establish that gap doesn't apply to you than any amount of saying \"I'm comfortable with native modules\" in a cover letter ever will.\n\n## Watch out\n\n- Don't pick something so broad it never ships — a narrow, genuinely finished module beats an ambitious, half-built one every time a reviewer actually opens the repo.\n- A module that only implements one platform undercuts the whole point — both Swift and Kotlin need to be real, not one real and one stubbed.\n- A thin README that just restates the module's name doesn't do the work for you; write the two or three sentences that explain what problem it solves and why you built it, since that's what turns a code sample into a story.\n- Publishing alone isn't the finish line — actually link it from the places a reviewer looks first (resume, GitHub profile readme), or the proof point might as well not exist.",
+      "tasks": [
+        "Pick one small, genuinely useful native capability that doesn't already have an obvious well-maintained library solving it.",
+        "Write the TypeScript spec file and generate the native interfaces with Codegen before writing any platform-specific code.",
+        "Implement it for real on both iOS (Swift) and Android (Kotlin) — no stubbed platform.",
+        "Write a README with real install/usage instructions and two to three sentences on why you built it.",
+        "Publish it to npm and link it from your resume and GitHub profile."
+      ],
+      "quiz": [
+        {
+          "q": "Why does a dual-platform (Swift + Kotlin) TurboModule matter more than a single-platform one for this portfolio piece?",
+          "options": [
+            "Single-platform modules aren't technically possible in React Native",
+            "The whole point of the artifact is proving native depth, and a module real on only one platform leaves exactly the gap it was meant to close",
+            "Apple requires dual-platform support for all App Store submissions",
+            "It doesn't matter — either platform alone proves the same thing"
+          ],
+          "answer": 1,
+          "explain": "A module that's real on iOS but stubbed on Android (or vice versa) only proves depth on one side, undermining the credibility this artifact exists to build."
+        },
+        {
+          "q": "What's the risk of choosing an overly ambitious scope for this project?",
+          "options": [
+            "There is no risk — bigger is always better for a portfolio piece",
+            "An ambitious, half-finished module is weaker proof than a narrow, genuinely completed one, since a reviewer judges what's actually there, not the scope of the original plan",
+            "npm has a size limit that would block publishing",
+            "Ambitious modules require a different build tool entirely"
+          ],
+          "answer": 1,
+          "explain": "A reviewer evaluates the finished artifact in front of them — a small module that's actually done and working beats a large one that's still half-built."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — TurboModules",
+          "url": "https://reactnative.dev/docs/the-new-architecture/pillars-turbomodules"
+        },
+        {
+          "label": "npm Docs — Creating and publishing a package",
+          "url": "https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages"
+        }
+      ]
+    },
+    "m6-3": {
+      "content": "## The problem\n\n\"We're adding AI features\" has become table stakes on almost every product roadmap, and almost every engineer can describe calling a model API. Very few can describe how they'd know whether the feature actually works well — and that gap, not the feature itself, is what a product-and-growth-minded lead role is actually testing for.\n\n## The idea\n\nShip something small and AI-powered, but make the differentiator the evaluation, not the feature. Define a small test set of inputs with expected or acceptable outputs, measure something like an accuracy or pass rate against it, and iterate on your prompt or model choice *against that eval set* rather than eyeballing a handful of outputs and calling it good.\n\n## In practice\n\nPick a small, plausible feature — a smart-reply suggestion, a lightweight content-moderation pass, or an AI-assisted onboarding flow — something that connects naturally to the Claude Code workflow experience from Phase 4, so the story is coherent end to end rather than two unrelated artifacts.\n\nBefore polishing the feature itself, build the eval set: a representative sample of real or realistic inputs, each with an expected or acceptable output (or a rubric, where the output is less binary). Run your current implementation against it and record a baseline score — an accuracy percentage, a pass/fail rate, whatever metric actually fits the feature's shape.\n\nIterate on the prompt, the model choice, or the surrounding logic, and re-run the same eval set after each change — the same discipline as the performance write-up in this phase's first module: one baseline, one change, one re-measurement, repeated.\n\nWrite up what you built, why you chose that specific eval approach, and — this is the part that actually proves the point — what the eval set caught that manual spot-checking wouldn't have. A case where the eval surfaced a failure mode you hadn't noticed by eye is the single most convincing sentence in this whole write-up.\n\n## In your world\n\nThis directly targets the AI-assisted-engineering differentiator from Phase 4, and it plays especially well for the product-and-growth-blended roles you're targeting: evals are exactly how a product-minded engineer thinks about AI feature quality, which is a different and more senior framing than \"I called an LLM API and it worked in my testing.\"\n\n## Watch out\n\n- A demo that \"worked when I tried it a few times\" is not an eval — the entire value of this artifact is a defined test set and a repeatable measurement, not anecdotal testing.\n- Don't skip writing down the baseline score before you start iterating; without it, \"it got better\" is just as unfalsifiable as the vague performance story this phase's first module exists to avoid.\n- Pick a metric that actually fits the feature's shape — a binary pass/fail doesn't work well for a nuanced, subjective output like tone or helpfulness, where a small rubric and a scored review is more honest than forcing a false accuracy percentage.\n- The write-up's strongest sentence is the one naming a failure the eval caught that manual testing missed — if you don't have one, that's a sign to expand the eval set until you find one, not to skip that section.",
+      "tasks": [
+        "Pick one small, plausible AI-powered feature connected to your Claude Code workflow story from Phase 4.",
+        "Build a representative eval set with expected outputs or a scoring rubric before polishing the feature itself.",
+        "Run the current implementation against the eval set and record a baseline score.",
+        "Iterate on the prompt or model choice, re-running the same eval set after each change, and keep a record of each iteration's score.",
+        "Write up what you built, your eval approach, and one specific thing the eval caught that manual testing wouldn't have."
+      ],
+      "quiz": [
+        {
+          "q": "What is the actual differentiator this portfolio piece is meant to prove?",
+          "options": [
+            "That you can call an AI model's API successfully",
+            "The evaluation methodology — a defined test set and repeatable measurement, not the AI feature itself",
+            "That you used the most advanced model available",
+            "That the feature has zero failure cases"
+          ],
+          "answer": 1,
+          "explain": "Calling a model API is now common; defining and using a real eval set to measure and iterate on quality is the less common, more senior skill this artifact is built to demonstrate."
+        },
+        {
+          "q": "Why is a baseline score, recorded before any iteration, essential to this exercise?",
+          "options": [
+            "It isn't essential — only the final score matters",
+            "Without a baseline, any claim that the feature \"got better\" after iteration is just as unfalsifiable as a vague performance story with no before/after numbers",
+            "Baselines are only required for backend features, not AI features",
+            "It's required by most AI model providers' terms of service"
+          ],
+          "answer": 1,
+          "explain": "The whole value of measuring against an eval set is the ability to compare before and after on the same metric — skipping the baseline removes exactly the thing that makes the improvement credible."
+        }
+      ],
+      "resources": [
+        {
+          "label": "Anthropic — Building evals",
+          "url": "https://docs.claude.com/en/docs/test-and-evaluate/develop-tests"
+        }
+      ]
+    }
+  }
+}

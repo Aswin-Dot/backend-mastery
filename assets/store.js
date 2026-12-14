@@ -9,7 +9,9 @@
  * into progress.json, logged, or sent anywhere except api.github.com.
  */
 
-const PROGRESS_KEY = "bm.progress.v1";
+// Shared across every track — same repo, same token, same "unlock everything"
+// switch. Each track keeps its own PROGRESS_KEY (below), so this part staying
+// shared only means you enter the GitHub token once.
 const SETTINGS_KEY = "bm.settings.v1";
 const DAY_MS = 86400000;
 
@@ -18,6 +20,7 @@ const defaultProgress = () => ({
   startsOn: null,      // planned Day 1 (YYYY-MM-DD) — anchors pace and the daily alert
   startedAt: null,     // when the first module was actually completed
   lastActivity: null,
+  lastSynced: null,    // per-track: when THIS track's progress was last pushed to GitHub
   dailyMinutes: 90,
   timezone: "Asia/Kolkata",
   modules: {},
@@ -28,7 +31,6 @@ const defaultSettings = () => ({
   owner: "",
   repo: "",
   unlockAll: false,
-  lastSynced: null,
 });
 
 function read(key, fallback) {
@@ -49,15 +51,16 @@ function write(key, value) {
   }
 }
 
-/** True once this browser has its own progress — i.e. not a first visit. */
-export const hasLocalProgress = () => Boolean(localStorage.getItem(PROGRESS_KEY));
+/** True once this browser has its own progress for that track — i.e. not a first visit. */
+export const hasLocalProgress = (progressKey) => Boolean(localStorage.getItem(progressKey));
 
 /**
- * Seed a fresh browser from the repo's committed progress.json. Needs no
- * token (the file is served as a static asset), so the planned start date
- * and any progress pushed from another device show up on first load.
+ * Seed a fresh browser from the repo's committed progress file for that
+ * track. Needs no token (the file is served as a static asset), so the
+ * planned start date and any progress pushed from another device show up on
+ * first load.
  */
-export const seedLocalProgress = (data) => write(PROGRESS_KEY, { ...defaultProgress(), ...data });
+export const seedLocalProgress = (progressKey, data) => write(progressKey, { ...defaultProgress(), ...data });
 
 /** Local calendar day (YYYY-MM-DD) in the learner's timezone. */
 export function dayStamp(date = new Date(), timezone = "Asia/Kolkata") {
@@ -76,9 +79,18 @@ export function dayStamp(date = new Date(), timezone = "Asia/Kolkata") {
 const dayNumber = (stamp) => Math.floor(new Date(`${stamp}T00:00:00Z`).getTime() / DAY_MS);
 
 export class Store {
-  constructor(outline) {
+  /**
+   * @param outline  this track's outline.json contents
+   * @param track    this track's entry from data/tracks.json — carries the
+   *                 id, display info, and the localStorage/remote-file keys
+   *                 that keep tracks' progress fully independent.
+   */
+  constructor(outline, track) {
     this.outline = outline;
-    this.progress = read(PROGRESS_KEY, defaultProgress);
+    this.track = track;
+    this.progressKey = track.progressKey;
+    this.remoteFile = track.progressFile || "progress.json";
+    this.progress = read(this.progressKey, defaultProgress);
     this.settings = read(SETTINGS_KEY, defaultSettings);
 
     if (!this.settings.owner) this.settings.owner = outline.meta.githubOwner || "";
@@ -256,7 +268,7 @@ export class Store {
 
   touch() {
     this.progress.lastActivity = new Date().toISOString();
-    write(PROGRESS_KEY, this.progress);
+    write(this.progressKey, this.progress);
   }
 
   saveSettings(patch) {
@@ -271,7 +283,7 @@ export class Store {
     const incoming = JSON.parse(text);
     if (!incoming || typeof incoming.modules !== "object") throw new Error("Not a progress file — no `modules` object.");
     this.progress = { ...defaultProgress(), ...incoming };
-    write(PROGRESS_KEY, this.progress);
+    write(this.progressKey, this.progress);
   }
 
   /** Union merge: keep every completion, prefer the earliest completedAt. */
@@ -321,7 +333,7 @@ export class Store {
   }
 
   async fetchRemote() {
-    const res = await this.gh("contents/progress.json", { cache: "no-store" });
+    const res = await this.gh(`contents/${this.remoteFile}`, { cache: "no-store" });
     if (res.status === 404) return { data: null, sha: null };
     if (!res.ok) throw new Error(await describe(res));
     const json = await res.json();
@@ -339,21 +351,22 @@ export class Store {
       const { data: remote, sha } = await this.fetchRemote();
       const merged = remote ? Store.merge(this.progress, remote) : this.progress;
       this.progress = merged;
-      write(PROGRESS_KEY, this.progress);
+      write(this.progressKey, this.progress);
 
       const body = {
-        message: message || `progress: ${this.doneCount()}/${this.total} modules complete`,
+        message: message || `progress(${this.track.id}): ${this.doneCount()}/${this.total} modules complete`,
         content: toBase64(JSON.stringify(merged, null, 2) + "\n"),
         ...(sha ? { sha } : {}),
       };
-      const res = await this.gh("contents/progress.json", { method: "PUT", body: JSON.stringify(body) });
+      const res = await this.gh(`contents/${this.remoteFile}`, { method: "PUT", body: JSON.stringify(body) });
       if (res.status === 409 && attempt === 0) return push(1);
       if (!res.ok) throw new Error(await describe(res));
       return res.json();
     };
 
     await push(0);
-    this.saveSettings({ lastSynced: new Date().toISOString() });
+    this.progress.lastSynced = new Date().toISOString();
+    write(this.progressKey, this.progress);
   }
 
   /** Pull remote into local (used on boot when a token exists). */
@@ -362,7 +375,7 @@ export class Store {
     const { data } = await this.fetchRemote();
     if (!data) return false;
     this.progress = Store.merge(this.progress, data);
-    write(PROGRESS_KEY, this.progress);
+    write(this.progressKey, this.progress);
     return true;
   }
 }

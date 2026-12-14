@@ -1,0 +1,202 @@
+{
+  "phaseId": "p0",
+  "modules": {
+    "m0-1": {
+      "content": "## The problem\n\nA list that scrolled at 60fps in the demo starts dropping frames the moment the backend team adds a \"typing indicator\" field to the message payload. Nobody touched the render code. Support tickets call it \"laggy,\" which tells you nothing. You open the profiler expecting a render problem and instead see something stranger: every keystroke in a totally unrelated settings screen is also now slower.\n\nThat symptom — a change in one corner of the app slowing down an unrelated corner — is a Bridge symptom. Before you can reason about where performance problems come from in React Native, you have to know which architecture you're actually running, because the two generations fail in completely different ways.\n\n## The idea\n\nFor years, React Native's JS and native sides talked to each other across \"the Bridge\": every call — a style update, a native method invocation, a layout measurement — was serialized to JSON, batched, and shipped across asynchronously. Picture two people who don't speak the same language, passing paper notes through a mail slot. It works, but every single sentence has to be translated and slipped through the slot, and the mail slot doesn't care which conversation a note belongs to — if someone else's novel is being pushed through at the same time, your one-line note waits in the queue behind it. That's the typing-indicator bug: more payload traffic on one screen backs up the single shared channel that every screen depends on.\n\nThe New Architecture throws out the mail slot. **JSI** (JavaScript Interface) lets JS hold a direct reference to a native object or method and call it synchronously, no serialization, no queue — like handing someone the object itself instead of describing it in a note. **TurboModules** use JSI to load native modules lazily and call them directly. **Fabric** is the new renderer: it uses a shared C++ layer for the UI tree instead of pushing every layout change across the Bridge, and supports concurrent rendering so layout work doesn't block everything else. **Codegen** takes a TypeScript (or Flow) spec of a native module's interface and generates the typed native glue code at build time, so JS and native can't silently drift out of sync.\n\n## In practice\n\nA TurboModule starts as a spec file, not an implementation:\n\n```ts\n// NativeHaptics.ts\nimport type { TurboModule } from \"react-native\";\nimport { TurboModuleRegistry } from \"react-native\";\n\nexport interface Spec extends TurboModule {\n  impact(style: string): void;\n}\n\nexport default TurboModuleRegistry.getEnforcing(\"Haptics\") as Spec;\n```\n\nCodegen reads this and generates the native-side interface (Objective-C++/Swift protocol on iOS, a Java/Kotlin interface on Android) at build time — you implement against a contract the compiler enforces, rather than a loosely-typed bridge call that fails silently at runtime if a name or type drifts.\n\nUnder Fabric, a `View` update doesn't serialize a diff across the Bridge — the shadow tree lives in C++ and both JS and native read from (and in concurrent mode, prepare updates against) the same underlying tree. That's what makes synchronous layout measurement possible: `measure()` doesn't have to round-trip through an async queue anymore.\n\n## In your world\n\nSameGen almost certainly ships with the New Architecture enabled by default in recent Expo/RN versions — check `newArchEnabled` in your `app.json`/`gradle.properties`. If a screen in SameGen feels proportionally slower as other unrelated traffic increases (more WebSocket messages, more background syncs), that's the Bridge symptom pattern to go looking for, and the fix is rarely \"optimize the render\" — it's reducing what crosses the boundary, or confirming TurboModules are actually in play for the hot path.\n\nWhen you're asked in an interview to explain the New Architecture, naming JSI/Fabric/TurboModules/Codegen is table stakes. What separates a senior answer is explaining *why* each piece removes a specific class of bottleneck — the mail-slot analogy above, stated in your own words, is exactly that kind of answer.\n\n## Watch out\n\n- Don't describe the New Architecture as \"just faster\" — say what mechanism removed which cost (serialization, the shared queue, async-only native calls).\n- TurboModules are lazy-loaded; a module you never call is never initialized — this matters when explaining startup time, not just runtime perf.\n- Fabric's synchronous capability is opt-in behavior for specific operations, not a blanket guarantee that every native call is now synchronous.\n- Codegen failures are build-time, which is the point — if you've only ever seen bridge-style runtime `undefined` errors from a native call, you haven't hit a Codegen-generated interface yet.",
+      "tasks": [
+        "Check whether SameGen (or any RN project you have access to) has the New Architecture enabled, and find where that flag lives.",
+        "Find one TurboModule spec file in an open-source RN library on GitHub (search \"TurboModuleRegistry.getEnforcing\") and read its generated native interface.",
+        "Write, in your own words and without looking at the lesson, the mail-slot analogy for the old Bridge and why it caused unrelated-screen slowdowns.",
+        "List three things that get strictly faster under Fabric and explain the mechanism for each, not just the name."
+      ],
+      "quiz": [
+        {
+          "q": "Why did unrelated screens in the old architecture sometimes slow each other down?",
+          "options": [
+            "Every screen shared one asynchronous serialized channel (the Bridge), so more traffic anywhere backed up everything",
+            "React Native used a single CPU core for all screens",
+            "Old Android devices only supported one active screen at a time",
+            "The old architecture didn't support more than one native module"
+          ],
+          "answer": 0,
+          "explain": "The Bridge batched and serialized every JS↔native call through one asynchronous queue, so heavier traffic from any screen could delay calls from a completely unrelated one."
+        },
+        {
+          "q": "What does JSI let JavaScript do that the old Bridge didn't?",
+          "options": [
+            "Run JS on multiple threads simultaneously",
+            "Hold a direct reference to a native object/method and call it synchronously, without JSON serialization",
+            "Skip the need for native code entirely",
+            "Automatically generate UI layouts"
+          ],
+          "answer": 1,
+          "explain": "JSI gives JS a direct handle to native objects and methods, enabling synchronous calls with no serialize/queue round-trip — the core removal of the Bridge's cost."
+        },
+        {
+          "q": "What is Codegen's role in the New Architecture?",
+          "options": [
+            "It generates typed native interfaces at build time from a TypeScript/Flow spec, catching drift at compile time instead of runtime",
+            "It writes your UI components for you",
+            "It replaces the need to write any native code",
+            "It only matters for Android, not iOS"
+          ],
+          "answer": 0,
+          "explain": "Codegen turns a spec file into generated native glue code, so a mismatch between JS and native interfaces is a build-time error rather than a silent runtime failure."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — New Architecture overview",
+          "url": "https://reactnative.dev/architecture/overview"
+        },
+        {
+          "label": "React Native — TurboModules",
+          "url": "https://reactnative.dev/docs/the-new-architecture/pillars-turbomodules"
+        },
+        {
+          "label": "React Native — Fabric renderer",
+          "url": "https://reactnative.dev/docs/the-new-architecture/pillars-fabric-components"
+        }
+      ]
+    },
+    "m0-2": {
+      "content": "## The problem\n\nA list scrolls smoothly in the simulator and stutters badly on a mid-tier Android phone. You profile it and see dropped frames, but the component code looks fine — no obvious O(n²) loop, no giant re-render. The real question you haven't asked yet is: *which thread is actually blocked?* Jank has at least three different root causes in React Native, and they require completely different fixes.\n\n## The idea\n\nThink of a restaurant with three stations. The **JS thread** is the kitchen — it runs your application logic, event handlers, and component render functions. The **UI thread** (also called the main/native thread) is the dining room — it's what actually draws pixels on screen and must respond to touch input immediately, every single frame, or the whole experience reads as broken. The **Shadow thread** is the floor plan department — under Fabric, it computes layout (via Yoga) off the main thread, so laying out a complex screen doesn't block drawing.\n\nIf the kitchen (JS thread) is slow — a heavy computation in a reducer, a huge list re-rendering unnecessarily — the dining room can still serve existing plates (already-rendered UI responds to touch, scrolls smoothly) for a moment, but nothing *new* comes out: taps don't trigger new UI, state updates stall. If the dining room (UI thread) itself is blocked — a native animation driver doing synchronous work, or certain native view updates — touch handling and scrolling freeze outright, which is the more severe and more visible failure.\n\n## In practice\n\nThree different symptoms, three different diagnoses:\n\n```\nSymptom: scrolling itself is choppy, but a tap still highlights instantly\n→ Likely JS thread: heavy work in render, unmemoized components re-rendering on every scroll event\n\nSymptom: the whole screen freezes, taps don't even show a press state\n→ Likely UI thread: a synchronous native operation, or non-native-driver animations\ncompeting with scroll's own UI-thread work\n\nSymptom: smooth scroll, but switching tabs/screens has a visible layout \"pop\"\n→ Likely Shadow thread: a complex Yoga layout tree recalculating on navigation\n```\n\nUse the Flipper / React DevTools Profiler to see which components re-render and how long; use the native Perf Monitor (shake menu → Perf Monitor, or the equivalent dev menu) to watch JS vs UI FPS as two separate numbers — this is the single most useful number for telling the three apart, because JS FPS and UI FPS can diverge.\n\n```ts\n// A common JS-thread offender: an inline function/object recreated every render\n// forces every list row to re-render even when its own data hasn't changed.\nFlatList({\n  renderItem: ({ item }) => Row({ item, onPress: () => handlePress(item) }), // new fn every render\n});\n\n// Fixed: stable reference, passed down instead of recreated per row\nconst renderItem = useCallback(({ item }) => Row({ item, onPress }), [onPress]);\n```\n\n## In your world\n\nWhen SameGen's feed or chat screen is reported as \"laggy,\" the first move isn't opening the component file — it's opening Perf Monitor and reading the JS FPS and UI FPS numbers separately. If JS FPS drops but UI FPS stays near 60, you're chasing a render problem (memoization, list virtualization). If UI FPS drops too, you're chasing something on the native side — an animation not using the native driver, or a heavy native view update, and no amount of `React.memo` will fix it.\n\n## Watch out\n\n- \"It's laggy\" is not a diagnosis. The first diagnostic step is always: which thread, confirmed by the FPS split, not assumed from where the bug *feels* like it lives.\n- A `useCallback`/`useMemo` fix for a UI-thread problem does nothing — don't reach for render optimization reflexively.\n- Shadow-thread (layout) jank often shows up specifically on navigation/mount, not during steady-state scrolling — that timing is itself a diagnostic clue.\n- Interviewers at lead level listen for whether you reach for the FPS-split diagnostic before proposing a fix — proposing `React.memo` as a first move, with no diagnosis, reads as junior.",
+      "tasks": [
+        "Open Perf Monitor (or Flipper) on a real RN app and read the JS FPS and UI FPS as two separate numbers while scrolling a heavy list.",
+        "Reproduce the inline-function re-render problem in a small FlatList and fix it with useCallback; confirm fewer re-renders in the profiler.",
+        "Write, from memory, the three-station restaurant analogy (kitchen/dining room/floor plan) and which thread each maps to.",
+        "Take one real \"laggy\" report you've seen (SameGen or otherwise) and classify which thread you'd suspect first, and why."
+      ],
+      "quiz": [
+        {
+          "q": "The UI thread is frozen — taps don't even show a visual press state. What does that most likely point to?",
+          "options": [
+            "A heavy JS computation in a reducer",
+            "A synchronous native operation or non-native-driver animation blocking the UI thread itself",
+            "A network request that is taking too long",
+            "An unmemoized list item component"
+          ],
+          "answer": 1,
+          "explain": "If the UI thread itself can't respond to touch at all, the problem is blocking work on that thread specifically — JS-thread slowness alone still lets already-rendered UI respond to touch."
+        },
+        {
+          "q": "What does the JS FPS vs UI FPS split in the Perf Monitor actually tell you?",
+          "options": [
+            "Nothing useful — they always move together",
+            "Which thread is dropping frames, so you diagnose a render problem vs a native/UI-thread problem correctly before trying a fix",
+            "The battery usage of the app",
+            "Whether Hermes is enabled"
+          ],
+          "answer": 1,
+          "explain": "The two numbers can diverge, and that divergence is the fastest way to tell a JS-side render problem apart from a UI-thread blocking problem — which need completely different fixes."
+        },
+        {
+          "q": "Why does an inline function passed to renderItem hurt list performance?",
+          "options": [
+            "It causes a memory leak",
+            "It changes identity every render, so memoized list rows re-render even when their own data hasn't changed",
+            "It prevents the list from virtualizing at all",
+            "It only affects Android, never iOS"
+          ],
+          "answer": 1,
+          "explain": "A new function reference every render breaks reference-equality checks that memoization relies on, forcing re-renders of rows whose actual data never changed."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — Profiling",
+          "url": "https://reactnative.dev/docs/profiling"
+        },
+        {
+          "label": "React — useCallback",
+          "url": "https://react.dev/reference/react/useCallback"
+        },
+        {
+          "label": "React Native — Fabric renderer",
+          "url": "https://reactnative.dev/docs/the-new-architecture/pillars-fabric-components"
+        }
+      ]
+    },
+    "m0-3": {
+      "content": "## The problem\n\nA product review flags your app's cold start as \"feels slow compared to native apps\" — no crash, no error, just a vague multi-second gap between tapping the icon and seeing the first real screen. You check your bundle size and it's not unusually large. The gap isn't download time or network time. It's the time your JavaScript engine spends parsing and compiling your JS bundle before any of it can run — and that cost used to be much bigger than most RN developers realized.\n\n## The idea\n\nImagine two ways of shipping a cookbook to a chef. One way: ship the recipes as a huge block of handwritten prose, and the chef has to read and mentally parse every sentence from scratch, every single time they open the book. The other way: pre-translate the recipes into a chef's own shorthand notation once, store *that*, and the chef just scans the shorthand each time — no parsing of full sentences required.\n\nJavaScriptCore (the old default engine) worked the first way for every cold start: parse and compile the full JS source, every launch. **Hermes** is React Native's own JS engine, and its key trick is precompiling your JS into bytecode *ahead of time*, at build time — the shorthand notation. At launch, Hermes just loads and executes bytecode directly, skipping the expensive parse-and-compile step JavaScriptCore had to redo every time.\n\n## In practice\n\nYou can see this difference directly. With Hermes enabled (the default in modern RN/Expo), your build produces a `.hbc` (Hermes bytecode) file instead of shipping raw JS to be parsed on-device:\n\n```bash\n# Inspect whether a build is using Hermes bytecode\nnpx react-native info\n# Check the bundle: a Hermes bytecode file starts with a specific magic header,\n# distinguishable from plain JS source\n```\n\nMeasuring cold start concretely, rather than guessing:\n\n```ts\n// A simple, honest cold-start measurement: timestamp at the very top of index.js\n// and again once your first meaningful screen has rendered.\nconst APP_START = Date.now();\n// ...later, in your first screen's useEffect:\nuseEffect(() => {\n  console.log(\"cold start to first screen (ms):\", Date.now() - APP_START);\n}, []);\n```\n\nRun that on the actual lowest-tier device your users have — cold start differences between Hermes and JSC are far more visible on budget Android hardware than on a developer's own flagship phone or simulator, which is exactly why this class of problem is easy to miss in development.\n\n## In your world\n\nIf SameGen targets a broad Android install base (and most consumer apps do, including yours per your growth numbers), confirm Hermes is actually enabled — it has been the default for a while, but a legacy config or an explicit opt-out can silently leave it off. Then measure cold start on an actual budget device, not just your dev phone; the perf before/after write-up you're building for your portfolio is a natural fit here if SameGen's cold start has room to improve — real before/after numbers on a cheap Android device make for a far stronger interview story than a synthetic benchmark.\n\n## Watch out\n\n- Hermes being \"the default\" doesn't mean it's guaranteed on for every project — verify it explicitly rather than assuming.\n- Cold-start numbers measured only on a developer's own phone understate the real problem; budget Android devices are where this class of issue actually bites users.\n- Bytecode precompilation helps parse/compile time specifically — it does not fix a slow first API call or a heavy synchronous native init, which are separate cold-start costs with separate fixes.\n- \"The app feels slow to open\" is a vague bug report; the APP_START-to-first-screen timestamp pattern above turns it into a number you can actually track before/after a fix.",
+      "tasks": [
+        "Confirm whether Hermes is enabled in a real RN project you have access to (SameGen or otherwise), and find where that's configured.",
+        "Add the APP_START timestamp pattern to a project's entry file and log the cold-start time to the first meaningful screen.",
+        "Run that same measurement on the lowest-tier Android device you can get access to, and compare it to your own dev phone's number.",
+        "Explain, in the cookbook analogy's terms, why bytecode precompilation specifically helps cold start and not runtime performance once the app is already open."
+      ],
+      "quiz": [
+        {
+          "q": "What does Hermes precompile ahead of time that JavaScriptCore historically didn't?",
+          "options": [
+            "Native UI components",
+            "Your JS source into bytecode, at build time, so launch skips the parse-and-compile step",
+            "The app's images and assets",
+            "Network requests"
+          ],
+          "answer": 1,
+          "explain": "Hermes's core advantage for cold start is shipping precompiled bytecode instead of raw JS source that has to be parsed and compiled fresh on every launch."
+        },
+        {
+          "q": "Why should cold-start measurements be taken on a budget Android device rather than a developer's own phone?",
+          "options": [
+            "Budget devices run a different version of React Native",
+            "The gap between Hermes and non-Hermes performance is far more visible on weaker hardware, so a dev-phone measurement can hide a real user-facing problem",
+            "Developer phones can't run Hermes at all",
+            "It doesn't matter — the numbers are the same on any device"
+          ],
+          "answer": 1,
+          "explain": "Parse/compile cost scales with CPU power; a flagship dev phone can mask a cold-start problem that is very real for users on cheaper hardware."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — Hermes",
+          "url": "https://reactnative.dev/docs/hermes"
+        },
+        {
+          "label": "React Native — Profiling",
+          "url": "https://reactnative.dev/docs/profiling"
+        }
+      ]
+    },
+    "m0-4": {
+      "content": "## The problem\n\nReading about the New Architecture and nodding along is not the same as being able to explain it cold, in an interview, with someone watching you think. The gap between \"I understand this\" and \"I can produce this under mild pressure\" is exactly what a checkpoint is for.\n\n## The idea\n\nThis module has no new material. It's a forcing function: four oral-exam questions, answered out loud, with no notes and no re-reading Phase 0 first. If you stumble on one, that's useful information — go back and re-read that specific module, then come back and answer again from scratch a day later.\n\n## Checkpoint\n\nAnswer each of these out loud, cold, in your own words:\n\n1. Trace the full path from a `setState` call to pixels changing on screen, naming JSI, Fabric and the Shadow thread at the point each one is involved.\n2. A screen is laggy. Describe the exact first diagnostic step you'd take, and the two possible answers it gives you, before you touch any code.\n3. Explain why a TurboModule is \"lazy-loaded\" and why that matters for both startup time and for reasoning about when a native call might first incur its initialization cost.\n4. A teammate says \"Hermes makes JavaScript run faster.\" Correct the imprecision in that sentence — what does Hermes actually speed up, and what does it leave unchanged?\n\n## Watch out\n\n- If you can only answer these by recalling the lesson's wording rather than re-deriving the reasoning, that's a sign to revisit the module, not a sign to move on anyway.\n- The goal isn't memorized definitions — it's being able to reconstruct *why* each piece exists, from the problem it solves, which is what actually holds up under follow-up questions in a real interview.",
+      "tasks": [
+        "Answer all four checkpoint questions out loud, recorded as a voice memo, before reading them again.",
+        "Listen back to the recording and flag any answer where you were reciting a definition rather than reasoning from the problem.",
+        "Re-read only the specific module(s) behind any shaky answer, then re-answer that one question from scratch the next day."
+      ],
+      "quiz": [
+        {
+          "q": "What is the purpose of a checkpoint module like this one?",
+          "options": [
+            "To introduce new material before the next phase",
+            "To force you to produce the explanation out loud, cold, which exposes the gap between recognizing an idea and being able to reconstruct it under pressure",
+            "To test typing speed",
+            "To replace the quizzes from earlier modules"
+          ],
+          "answer": 1,
+          "explain": "A checkpoint has no new content — its entire value is in forcing recall and reconstruction without notes, which is a different (and harder) skill than recognizing a correct answer in a quiz."
+        },
+        {
+          "q": "If you stumble on one of the four checkpoint questions, what's the recommended next step?",
+          "options": [
+            "Skip it and move on to Phase 1 — checkpoints don't matter much",
+            "Re-read the specific module behind that question, then re-answer it cold again later, rather than just reading the correct answer once",
+            "Memorize the lesson's exact wording for that topic",
+            "Retake the Phase 0 quizzes instead"
+          ],
+          "answer": 1,
+          "explain": "The value is in re-deriving the answer, not in reading it once more — revisiting the source module and re-attempting cold is what actually closes the gap."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — New Architecture overview",
+          "url": "https://reactnative.dev/architecture/overview"
+        }
+      ]
+    }
+  }
+}

@@ -39,23 +39,37 @@ function relativeTime(date) {
 
 /* ── masthead ─────────────────────────────────────────── */
 
+/** "" for the default track, "t/<id>/" for any other — prefixes every in-app link. */
+const base = (store) => (store.track.basePath ? `${store.track.basePath}/` : "");
+
 export function masthead(store, onSettings = false) {
   const done = store.doneCount();
   const pct = Math.round((done / store.total) * 100);
   const streak = store.streak();
   const day = store.currentDay();
   const allDone = done === store.total;
+  const b = base(store);
+
+  const switcher = (store.allTracks || []).length > 1
+    ? `<div class="trackswitch">
+        ${store.allTracks.map((t) => {
+          const href = t.basePath ? `#/${t.basePath}` : "#/";
+          const on = t.id === store.track.id;
+          return `<a class="trackswitch__pill ${on ? "trackswitch__pill--on" : ""}" href="${href}" title="${escapeHtml(t.title)}">${escapeHtml(t.mark)}</a>`;
+        }).join("")}
+      </div>`
+    : "";
 
   return `
     <header class="masthead">
       <div class="wrap masthead__inner">
-        <a class="brand" href="#/">
-          <span class="brand__mark">BM</span>
-          <span class="brand__name">Backend Mastery</span>
+        <a class="brand" href="#/${b}">
+          <span class="brand__mark">${escapeHtml(store.track.mark)}</span>
+          <span class="brand__name">${escapeHtml(store.track.title)}</span>
         </a>
         <div class="gauges">
           <div class="gauge ${allDone ? "" : "gauge--hot"}">
-            <div class="gauge__val">${allDone ? "45" : day}<em>/${store.total}</em></div>
+            <div class="gauge__val">${allDone ? store.total : day}<em>/${store.total}</em></div>
             <div class="gauge__lbl">${allDone ? "complete" : "day"}</div>
           </div>
           <div class="gauge">
@@ -68,7 +82,8 @@ export function masthead(store, onSettings = false) {
           </div>
         </div>
         <nav class="masthead__nav">
-          <a class="iconbtn ${onSettings ? "iconbtn--on" : ""}" href="${onSettings ? "#/" : "#/settings"}"
+          ${switcher}
+          <a class="iconbtn ${onSettings ? "iconbtn--on" : ""}" href="${onSettings ? `#/${b}` : `#/${b}settings`}"
              title="${onSettings ? "Back to the trail" : "Settings"}" aria-label="${onSettings ? "Back to the trail" : "Settings"}">
             ${onSettings ? ARROW_LEFT : COG}
           </a>
@@ -85,6 +100,7 @@ export function roadmapView(store) {
   const done = store.doneCount();
   const pace = store.pace();
   const eta = store.etaDate();
+  const b = base(store);
 
   let paceLine = "";
   if (pace !== null && done > 0 && done < store.total) {
@@ -110,7 +126,7 @@ export function roadmapView(store) {
         <h2 class="dispatch__title">${escapeHtml(next.title)}</h2>
         <p class="dispatch__sum">${escapeHtml(next.summary)}</p>
       </div>
-      <a class="btn btn--go" href="#/module/${next.id}">${waiting ? "Read ahead" : "Start"} · ${fmtMins(next.estMinutes)}</a>
+      <a class="btn btn--go" href="#/${b}module/${next.id}">${waiting ? "Read ahead" : "Start"} · ${fmtMins(next.estMinutes)}</a>
     </div>`
     : `
     <div class="dispatch rise-in" style="--i:2">
@@ -119,7 +135,7 @@ export function roadmapView(store) {
         <h2 class="dispatch__title">All ${store.total} modules done</h2>
         <p class="dispatch__sum">Every core module is behind you. The side quests are where the depth lives now.</p>
       </div>
-      <a class="btn" href="#/module/${store.core[store.core.length - 1].id}">Revisit the last day</a>
+      <a class="btn" href="#/${b}module/${store.core[store.core.length - 1].id}">Revisit the last day</a>
     </div>`;
 
   const stats = [
@@ -129,12 +145,14 @@ export function roadmapView(store) {
     eta ? `finish ~${fmtDate(eta)}` : "",
   ].filter(Boolean);
 
+  const t = store.track;
+
   return `
     ${masthead(store)}
     <main class="wrap">
       <section class="brief">
-        <div class="brief__eyebrow rise-in" style="--i:0">45 days · ${store.outline.phases.length} phases · one module a day</div>
-        <h1 class="rise-in" style="--i:1">From mobile developer<br>to <em>backend engineer</em></h1>
+        <div class="brief__eyebrow rise-in" style="--i:0">${escapeHtml(t.eyebrow || `${store.total} days`)} · ${store.outline.phases.length} phases · one module a day</div>
+        <h1 class="rise-in" style="--i:1">${escapeHtml(t.heroPrefix || "")}<br>to <em>${escapeHtml(t.heroEm || t.title)}</em></h1>
         <p class="brief__lede rise-in" style="--i:1">${escapeHtml(store.outline.meta.description)}</p>
         ${dispatch}
         <p class="brief__stats rise-in" style="--i:3">${stats.map(escapeHtml).join(" &nbsp;·&nbsp; ")}</p>
@@ -204,7 +222,7 @@ function leg(store, mod, phase, quest = false) {
     </li>`;
   }
   return `<li class="${cls.join(" ")}" style="--phase:${phase.color}">
-    <a class="leg__card" href="#/module/${mod.id}">${inner}</a>
+    <a class="leg__card" href="#/${base(store)}module/${mod.id}">${inner}</a>
   </li>`;
 }
 
@@ -216,11 +234,12 @@ export function moduleView(store, mod, content) {
   const idx = store.core.findIndex((m) => m.id === mod.id);
   const prev = idx > 0 ? store.core[idx - 1] : null;
   const nextMod = idx >= 0 && idx < store.core.length - 1 ? store.core[idx + 1] : null;
+  const b = base(store);
 
   if (!content) {
     return `${masthead(store)}
       <main class="wrap reader" style="--phase:${phase.color}">
-        <div class="reader__top"><a class="backlink" href="#/">← the trail</a></div>
+        <div class="reader__top"><a class="backlink" href="#/${b}">← the trail</a></div>
         <div class="reader__head">
           <div class="reader__phase">${escapeHtml(phase.title)}</div>
           <h1 class="reader__title">${escapeHtml(mod.title)}</h1>
@@ -228,7 +247,7 @@ export function moduleView(store, mod, content) {
         </div>
         <div class="notice notice--warn">
           <strong>This module's content hasn't been written yet.</strong>
-          Its lesson lives in <code>data/phases/content-${phase.id}.json</code> under the key <code>${mod.id}</code>.
+          Its lesson lives in <code>${store.track.phasesDir}/content-${phase.id}.json</code> under the key <code>${mod.id}</code>.
         </div>
       </main>`;
   }
@@ -334,7 +353,7 @@ export function moduleView(store, mod, content) {
     ${masthead(store)}
     <main class="wrap reader" style="--phase:${phase.color}">
       <div class="reader__top">
-        <a class="backlink" href="#/">← the trail</a>
+        <a class="backlink" href="#/${b}">← the trail</a>
         <span class="chip">${escapeHtml(phase.days)}</span>
       </div>
       <div class="reader__head">
@@ -362,13 +381,13 @@ export function moduleView(store, mod, content) {
             ? `<button class="btn btn--ghost" id="undo">Reopen this module</button>`
             : `<button class="btn btn--go" id="finish" ${ready ? "" : "disabled"}>Mark day ${mod.day} complete</button>
                ${ready ? "" : `<button class="btn btn--ghost" id="force">Complete anyway</button>`}`}
-          ${nextMod && done ? `<a class="btn" href="#/module/${nextMod.id}">Next · ${escapeHtml(nextMod.title)}</a>` : ""}
+          ${nextMod && done ? `<a class="btn" href="#/${b}module/${nextMod.id}">Next · ${escapeHtml(nextMod.title)}</a>` : ""}
         </div>
       </div>
 
       <nav class="pager">
-        ${prev ? `<a href="#/module/${prev.id}"><small>← Day ${prev.day}</small><span>${escapeHtml(prev.title)}</span></a>` : "<span></span>"}
-        ${nextMod ? `<a href="#/module/${nextMod.id}" style="text-align:right"><small>Day ${nextMod.day} →</small><span>${escapeHtml(nextMod.title)}</span></a>` : "<span></span>"}
+        ${prev ? `<a href="#/${b}module/${prev.id}"><small>← Day ${prev.day}</small><span>${escapeHtml(prev.title)}</span></a>` : "<span></span>"}
+        ${nextMod ? `<a href="#/${b}module/${nextMod.id}" style="text-align:right"><small>Day ${nextMod.day} →</small><span>${escapeHtml(nextMod.title)}</span></a>` : "<span></span>"}
       </nav>
     </main>`;
 }
@@ -383,19 +402,21 @@ function renderInlineOnly(text) {
 
 export function settingsView(store) {
   const s = store.settings;
+  const b = base(store);
   const repoUrl = `https://github.com/${s.owner}/${s.repo}`;
   const pagesUrl = `https://${(s.owner || "your-name").toLowerCase()}.github.io/${s.repo || "backend-mastery"}/`;
 
-  const syncedAgo = s.lastSynced ? relativeTime(new Date(s.lastSynced)) : null;
+  const lastSynced = store.progress.lastSynced;
+  const syncedAgo = lastSynced ? relativeTime(new Date(lastSynced)) : null;
   const done = store.doneCount();
   const pace = store.pace();
   const waiting = store.daysUntilStart();
   const eta = store.etaDate();
 
   // Progress can be ahead of what's on GitHub if a sync failed while offline.
-  const unsynced = s.lastSynced && store.progress.lastActivity
-    ? new Date(store.progress.lastActivity) > new Date(s.lastSynced)
-    : Boolean(store.progress.lastActivity) && !s.lastSynced;
+  const unsynced = lastSynced && store.progress.lastActivity
+    ? new Date(store.progress.lastActivity) > new Date(lastSynced)
+    : Boolean(store.progress.lastActivity) && !lastSynced;
 
   const statusNotice = !store.canSync
     ? `<div class="notice notice--warn">
@@ -418,8 +439,8 @@ export function settingsView(store) {
   return `
     ${masthead(store, true)}
     <main class="wrap panel">
-      <div class="reader__top"><a class="backlink" href="#/">← the trail</a></div>
-      <h1>Settings</h1>
+      <div class="reader__top"><a class="backlink" href="#/${b}">← the trail</a></div>
+      <h1>Settings <small style="font-weight:400;opacity:0.6">— ${escapeHtml(store.track.title)}</small></h1>
 
       <dl class="statgrid">
         <div><dt>Progress</dt><dd>${done} <em>/ ${store.total}</em></dd></div>
@@ -439,6 +460,8 @@ export function settingsView(store) {
           <code>${escapeHtml(s.owner || "owner")}/${escapeHtml(s.repo || "repo")}</code> and nothing else.
           Kept in this browser's localStorage, sent only to api.github.com, never committed.
           ${s.token ? "Leave this blank to keep the token you already saved." : ""}
+          This token and the repo below are shared across every track on this site; each track syncs its own
+          progress file — this one is <code>${escapeHtml(store.remoteFile)}</code>.
         </p>
         ${s.token ? `<p class="field__note"><button class="linkbtn" id="cleartoken">Remove the saved token</button> — turns sync off on this device.</p>` : ""}
       </div>
@@ -486,15 +509,25 @@ export function settingsView(store) {
       <div class="field">
         <div class="field__legend">Backup</div>
         <div class="finish__row">
-          <button class="btn" id="export">Download progress.json</button>
+          <button class="btn" id="export">Download ${escapeHtml(store.remoteFile)}</button>
           <button class="btn btn--ghost" id="importbtn">Restore from file</button>
           <input type="file" id="importfile" accept="application/json,.json" hidden>
         </div>
-        <p class="field__note">Works with or without a token — the same file the workflow reads.</p>
+        <p class="field__note">Works with or without a token — the same file ${store.track.id === "backend" ? "the workflow reads" : "Sync pushes"}.</p>
       </div>
 
       <hr class="sep">
 
+      ${store.track.id !== "backend" ? `
+      <div class="field">
+        <div class="field__legend">Daily alert</div>
+        <p class="field__note" style="margin-top:0">
+          The daily GitHub Action nudge currently only watches <strong>Backend Mastery</strong>'s
+          <code>progress.json</code>. This track syncs to GitHub (for backup and cross-device progress) but
+          doesn't get its own daily reminder yet.
+        </p>
+      </div>
+      <hr class="sep">` : `
       <div class="field">
         <div class="field__legend">Daily alert</div>
         <p class="field__note" style="margin-top:0">
@@ -514,8 +547,7 @@ export function settingsView(store) {
             <span>Add an ntfy push</span><small>set NTFY_TOPIC</small></a></li>
         </ul>
       </div>
-
-      <hr class="sep">
+      <hr class="sep">`}
 
       <div class="field">
         <div class="field__legend">Danger</div>

@@ -1,0 +1,209 @@
+{
+  "phaseId": "p5",
+  "modules": {
+    "m5-1": {
+      "content": "## The problem\n\nAn interviewer says: \"Design a chat app like WhatsApp.\" You have thirty seconds before the silence gets awkward. Most candidates jump straight to \"I'd use Firebase\" or start drawing boxes labeled \"server\" and \"client\" with no real model underneath — and the interviewer can tell within two minutes that there's no reasoning happening, just vocabulary.\n\n## The idea\n\nA chat app's entire hard problem is state transitions under uncertainty: a message exists locally before the server has seen it, the network can vanish mid-send, and two people's devices need to agree on what happened without a central referee watching every keystroke. Treat the whole design as answering one question well: *what does a message's state machine look like, and who's allowed to move it forward?*\n\nThe single most important decision — and the one that separates a strong answer from a vague one — is that **message IDs are generated on the client**, not assigned by the server. That's what lets the UI show a sent message instantly, before the network round-trip even starts, because the message already has a permanent identity the server will later recognize and reconcile against.\n\n## In practice\n\nState the requirements out loud before architecture: \"I'll assume 1:1 and group chat, text and image messages, online/offline presence, delivery receipts, and offline support — messages sent while offline queue and send on reconnect. I'll design for a client at a few million DAU.\"\n\nData model:\n\n- conversations: id, type (1:1 or group), participants, lastMessageId, unreadCount.\n- messages: id (client-generated UUID), conversationId, senderId, body, status (pending, sent, delivered, read), clientTimestamp, serverTimestamp.\n\nSend flow, as a sequence:\n\n1. User hits send. A message row is inserted locally with status \"pending\" and a client UUID. The UI updates instantly — nothing waits on the network.\n2. The message is pushed onto a persisted local outbox queue, so it survives an app restart mid-send.\n3. A queue worker attempts the send over an open WebSocket (or REST if the socket is down). On success, status flips to \"sent\" and the server's own timestamp reconciles against the existing client UUID — upsert, never a new row.\n4. Delivery and read receipts arrive later as separate events referencing that same message ID, updating status in place.\n\nReal-time transport is a WebSocket per active session, for live delivery and typing/presence. On reconnect, the client asks for \"everything since message ID X,\" a delta sync, never a full resync of the whole conversation history.\n\nGroup fan-out: for a small group, the server pushes directly to each member's active sockets. At real scale, fan-out moves behind a message queue so the client-facing API server isn't doing N synchronous writes per message — mention this as the scaling answer even when your own backend wouldn't need it yet.\n\n## In your world\n\nThis maps directly onto two things you already own: SameGen's growth loop depends on the same optimistic-update instinct (a like or comment that doesn't wait on the network), and your five practice-project pattern of Express + Supabase + BullMQ already gives you a queue-based fan-out model to point to concretely instead of describing it only in the abstract. If you're asked to go deeper on media, say thumbnail-first loading with the full image fetched on tap and an LRU disk cache — the same FlashList-virtualization instinct from Phase 0 applies directly to a chat history that can run into the tens of thousands of messages.\n\n## Watch out\n\n- Jumping straight to a vendor name (\"I'd use Firebase\") with no model of message state, offline send, or delivery receipts reads as shallow — the interviewer is testing state-machine reasoning, not product knowledge.\n- Server-assigned message IDs break the entire optimistic-send story; if you catch yourself describing that, backtrack and fix it before continuing.\n- End-to-end encryption (Signal Protocol) is the correct \"gold standard\" answer for message security when asked — you don't need to implement the crypto, but say explicitly that the server only ever sees ciphertext plus routing metadata.\n- State the WebSocket-vs-long-polling trade-off explicitly rather than presenting WebSocket as the only possible choice — long-polling is the real fallback for networks that block the upgrade.",
+      "tasks": [
+        "Say the full requirements-clarification sentence out loud before you let yourself draw any architecture.",
+        "Draw the message state machine (pending → sent → delivered → read) and mark exactly which actor is allowed to move it between each state.",
+        "Explain out loud why client-generated message IDs are the single most important decision in this whole design, without reading the lesson.",
+        "Describe the delta-sync reconnect flow (\"everything since message ID X\") and why a full resync would be the wrong default.",
+        "Read one real engineering write-up on chat fan-out at scale (Discord's engineering blog has published on this) and note one detail your answer didn't already cover."
+      ],
+      "quiz": [
+        {
+          "q": "Why are message IDs generated on the client instead of assigned by the server?",
+          "options": [
+            "It's not actually important, either works the same way",
+            "It lets the UI show a message as sent instantly, before the network round-trip, because the message already has a permanent identity for later reconciliation",
+            "Server-assigned IDs are illegal under most data protection laws",
+            "It's required for end-to-end encryption to work at all"
+          ],
+          "answer": 1,
+          "explain": "Client-generated IDs are what make optimistic, instant-feeling sends possible — the server later upserts against that same ID rather than creating a duplicate row."
+        },
+        {
+          "q": "On reconnect after being offline, what should the client ask the server for?",
+          "options": [
+            "The entire conversation history again, every time",
+            "Nothing — it should wait for the next message to arrive naturally",
+            "Everything since the last message ID it has, a delta sync rather than a full resync",
+            "Only the most recent message"
+          ],
+          "answer": 2,
+          "explain": "A delta sync keyed off the last known message ID avoids re-fetching an entire history on every reconnect, which would be wasteful and slow at any real scale."
+        },
+        {
+          "q": "At small-group scale, how does the server typically fan out a new message? What changes at large scale?",
+          "options": [
+            "It's identical at every scale — direct push to each socket always",
+            "Small groups: direct push to each member's active sockets. Large scale: fan-out moves behind a message queue so the API server isn't blocked doing many synchronous writes per message",
+            "Small groups use a message queue; large scale switches to direct push",
+            "Fan-out is always handled entirely by the client"
+          ],
+          "answer": 1,
+          "explain": "Direct push is fine until the number of synchronous per-message writes becomes a bottleneck on the API server, at which point a queue decouples delivery from the write path."
+        }
+      ],
+      "resources": [
+        {
+          "label": "Signal — Technical documentation",
+          "url": "https://signal.org/docs/"
+        },
+        {
+          "label": "roadmap.sh — System design",
+          "url": "https://roadmap.sh/system-design"
+        }
+      ]
+    },
+    "m5-2": {
+      "content": "## The problem\n\nA field tech spends a full shift in a warehouse basement with zero signal, completing a dozen multi-step inspection forms with photos and a supervisor sign-off. Two other techs touch some of the same job records that same day. By evening, everyone's back online. A naive \"cache and retry\" implementation either loses work silently or overwrites one tech's afternoon with another's morning — and nobody notices until a job gets billed twice or not at all.\n\n## The idea\n\nThe chat app in the previous module solved offline send for a single author per message. This one is harder because *the record itself*, not just a message, can be edited by more than one person while disconnected — which means \"queue it and retry\" isn't enough; you need real conflict resolution, and you need to decide, out loud, what \"resolution\" even means for your domain.\n\nModel connectivity as \"sync attempts that may fail at any time,\" not a binary online/offline flag. And model every local change as an immutable, append-only event — not an in-place overwrite of a row — because an event log is what makes conflict resolution possible after the fact; a row that's already been overwritten has thrown away the information you'd need to resolve a conflict against it.\n\n## In practice\n\nLocal data layer: an embedded database (WatermelonDB or SQLite directly) holds the full working set a tech needs for their shift, pre-fetched the moment they're online each morning (\"today's jobs\"). Every field edit, photo capture, or status change is recorded as a change event: `{recordId, field, value, deviceId, localTimestamp}` — never a direct overwrite of the current value.\n\nSync strategy: background sync triggers on connectivity change and periodically while online. Local change events push to the server in order; the server applies them and returns any events from other devices affecting the same records. Every sync operation is idempotent and resumable — the same event IDs are reused on retry, so an interrupted sync never duplicates or loses data when it resumes.\n\nConflict resolution, stated as a rule you can defend: field-level last-write-wins is usually enough when two techs edited *different* fields on the same job. When two techs edited the *same* field, you need a tie-break rule your product can actually defend — for example, \"a supervisor's edit wins\" — and you should name that rule explicitly rather than hand-waving \"it merges.\" When the app truly can't auto-resolve a conflict, surface a lightweight \"resolve this\" screen instead of silently picking a winner; silently discarding someone's afternoon of work is how a field tool loses trust permanently.\n\nMedia (photos, signatures) syncs on its own queue, separate from the data layer — the local URI stands in for the remote one until the upload finishes, and form completion is never blocked on an upload finishing.\n\n## In your world\n\nThis is the offline-first pattern from Phase 1's sync engine, pushed one level harder: instead of one author per record (a chat message), you now have multiple authors per record, which is exactly the distinction to volunteer unprompted in an interview — it's what tells the interviewer you're not just pattern-matching \"offline app, use SQLite.\" If you're asked how you'd test this kind of system, say it directly: airplane-mode scripts, a simulated flaky connection that drops mid-sync, and a conflict-injection test with two \"devices\" editing the same field — that's the answer that signals lead-level thinking about verification, not just the happy path.\n\n## Watch out\n\n- Don't default to the field-service pattern for every offline problem — state explicitly why multi-author conflicts force the heavier local-first model here, when a simpler cache-and-retry queue would be the right (and cheaper) choice for a single-author case like Case Study 1's chat messages.\n- An overwritten row, not an append-only event log, is the single most common mistake that makes conflict resolution impossible after the fact — catch yourself if you describe storing only \"the current value.\"\n- Scope what each device downloads (this tech's jobs, this week) rather than syncing the whole historical dataset to every device — unscoped sync is how on-device databases balloon and startup time suffers.\n- Silently picking a winner on an unresolvable conflict is a trust-destroying failure mode for a tool people depend on for their actual job — say explicitly that you'd surface it instead.",
+      "tasks": [
+        "Write the three-sentence requirements clarification for this case study, out loud, before any architecture.",
+        "Design the change-event shape (recordId/field/value/deviceId/localTimestamp) and explain why it's append-only rather than an overwrite.",
+        "State, in one sentence you could defend to a product manager, your tie-break rule for two people editing the same field.",
+        "Describe your test plan for this system (airplane-mode script, flaky-connection simulation, conflict-injection test) without looking at the lesson.",
+        "Compare this design out loud to Case Study 1's chat app — name the one structural difference that forces the heavier approach here."
+      ],
+      "quiz": [
+        {
+          "q": "Why is modeling every local change as an append-only event better than overwriting the current value directly?",
+          "options": [
+            "It uses less disk space",
+            "It preserves the information needed to resolve a conflict later — an already-overwritten value has thrown that information away",
+            "It's required by SQLite specifically",
+            "It makes the UI render faster"
+          ],
+          "answer": 1,
+          "explain": "Conflict resolution depends on knowing what each device actually changed and when — an in-place overwrite destroys exactly the history a merge needs."
+        },
+        {
+          "q": "What's the key structural difference between this case study and the chat app in the previous module?",
+          "options": [
+            "This one has worse network conditions, that's the only difference",
+            "This one allows multiple authors to edit the same record while disconnected, which a single-author-per-message chat design doesn't have to handle",
+            "This one doesn't need a local database at all",
+            "There's no real difference — the same design works for both"
+          ],
+          "answer": 1,
+          "explain": "Multi-author conflicts on the same record are what force real conflict-resolution logic, beyond the simpler queue-and-retry pattern that suffices when only one author ever touches a given message."
+        },
+        {
+          "q": "What should happen when the app truly cannot auto-resolve a conflict on a required field?",
+          "options": [
+            "Silently keep whichever edit arrived at the server first",
+            "Silently keep whichever edit has the latest timestamp, always",
+            "Surface a lightweight resolve-this screen to a person, rather than silently discarding one side's work",
+            "Discard both edits and ask the user to redo the whole form"
+          ],
+          "answer": 2,
+          "explain": "Silently picking a winner on a genuinely unresolvable conflict erodes trust in the tool; surfacing it explicitly is the honest and defensible default."
+        }
+      ],
+      "resources": [
+        {
+          "label": "WatermelonDB — Documentation",
+          "url": "https://watermelondb.dev/docs"
+        },
+        {
+          "label": "roadmap.sh — System design",
+          "url": "https://roadmap.sh/system-design"
+        }
+      ]
+    },
+    "m5-3": {
+      "content": "## The problem\n\n\"Design a TikTok-style video feed.\" The naive implementation — mount a video player component per row inside a FlatList, same as you would for any other media — works fine in the first ten seconds of a demo and then falls over on a mid-tier Android device the moment a user scrolls fast through thirty clips, with stutters, dropped frames, and eventually an out-of-memory kill. The feed's entire hard problem is a resource-management problem, not a UI problem.\n\n## The idea\n\nA video player is not a cheap component. Mounting a new native player instance for every feed item — the obvious, naive approach — is exactly the thing that kills performance on real devices, because each one holds real decoder resources whether or not it's visible. The fix, and the single insight an interviewer is listening for, is a small **pool of reusable player instances** (current, next, previous) that the list hands off to whichever index is actually active; every other visible row renders a static thumbnail instead of a live player.\n\n## In practice\n\nState requirements first: vertical, full-screen, swipeable video feed, autoplay centered on screen, preloading the next clip for a zero-latency swipe, like/comment/share actions, and performance that holds up on mid-tier Android — not just flagship iPhones.\n\nArchitecture: a feed pager (one video per screen, swipe to advance) hands off to a video-player pool (three reusable native instances, never one-per-item) — fed by a prefetch manager that buffers the next one or two clips ahead — backed by a local disk-backed LRU cache, with a server-driven, paginated feed-ranking API supplying metadata only, never video bytes, in the list response itself.\n\nPrefetching: while the current video plays, begin buffering the next at low priority so it doesn't compete with current playback for bandwidth. If the user swipes past a video quickly without watching, cancel or deprioritize its prefetch — don't spend bandwidth on clips being scrolled past.\n\nFeed delivery: the server returns a ranked page of metadata objects — URL, thumbnail, creator, captions — and the client requests more as the user approaches the end of the loaded window, with a lookahead threshold rather than a \"load more\" button. Client-side de-duplication prevents a re-ranked feed on refresh from showing the same clip twice in one session.\n\nMemory management: evict far-scrolled-past videos from the player pool and from the thumbnail cache aggressively. A feed holding fifty scrolled-past videos in memory is exactly how a budget Android device gets OOM-killed — and budget devices are frequently the actual device class a product ships to at real volume, not an edge case to deprioritize.\n\nInteraction responsiveness: likes and comments update optimistically and locally first, with the mutation fired in the background and rolled back only on explicit failure — the same optimistic-update pattern as the chat app's send flow in the first case study. Keep the main JS thread free during scroll: avoid heavy computation firing per scroll frame, and debounce impression/analytics tracking rather than firing it on every frame.\n\n## In your world\n\nThis is Phase 0's threading model and Phase 1's state-boundary thinking applied together: the player pool is fundamentally a UI-thread resource-management decision, and the optimistic like/comment flow is the same server-state-as-cache pattern from Phase 1, reapplied. If you've instrumented SameGen's growth funnel, you already have the muscle memory for the feed-ranking API's metadata-first response shape — the pattern of shipping identifiers and letting the client decide what to fetch next is the same discipline either way.\n\n## Watch out\n\n- Presenting the player pool as obviously correct, with no contrast, undersells the answer — say explicitly that pool reuse is more complex to implement than mount-per-item, and that complexity is exactly why it's the right trade-off past a handful of items on real devices.\n- Aggressive prefetch depth trades off against data cost on metered connections — mention that prefetch depth should be configurable or network-aware (reduced on cellular), not a fixed constant.\n- Don't let memory-eviction policy be an afterthought you mention only if asked — volunteer it, since it's the direct cause of the OOM-kill failure mode this whole design exists to prevent.\n- Debounce or batch impression tracking; firing analytics calls on every scroll frame competes with the JS thread work that scroll itself already needs.",
+      "tasks": [
+        "State the full requirements clarification for this case study out loud before describing any architecture.",
+        "Draw the player-pool design (current/next/previous) and explain, without notes, why mount-per-item fails on real devices.",
+        "Describe the prefetch cancellation rule for a fast scroll-past, and why it matters for data cost, not just performance.",
+        "Explain the connection between this feed's optimistic like/comment flow and Case Study 1's message-send flow, in one sentence.",
+        "Read one real engineering write-up on RN list/media performance (Shopify's or Discord's engineering blog) and note one detail this lesson didn't cover."
+      ],
+      "quiz": [
+        {
+          "q": "Why does mounting a new video player component per feed item fail on real devices?",
+          "options": [
+            "It's a styling problem that CSS can fix",
+            "Each native player instance holds real decoder resources regardless of visibility, which exhausts memory and performance past a handful of items, especially on mid-tier Android",
+            "FlatList doesn't support video components at all",
+            "It only fails on iOS, never Android"
+          ],
+          "answer": 1,
+          "explain": "A video player is an expensive native resource, not a cheap view — holding many live instances at once is exactly what causes jank and eventual OOM kills on weaker hardware."
+        },
+        {
+          "q": "What should happen to prefetching when a user swipes past a video quickly without watching it?",
+          "options": [
+            "Nothing changes — always prefetch the same depth regardless of behavior",
+            "Cancel or deprioritize that prefetch, since spending bandwidth on content being scrolled past quickly is wasted",
+            "Prefetch even further ahead to compensate",
+            "Stop all prefetching for the rest of the session"
+          ],
+          "answer": 1,
+          "explain": "Prefetching exists to make swiping feel instant for content the user actually watches; continuing to buffer clips someone is rapidly scrolling past just burns bandwidth for no benefit."
+        },
+        {
+          "q": "What pattern connects this feed's like/comment interactions to the chat app case study's message-send flow?",
+          "options": [
+            "Both use the exact same database engine",
+            "Both use optimistic local updates first, firing the real mutation in the background and rolling back only on explicit failure",
+            "Neither one needs a network connection",
+            "Both require end-to-end encryption"
+          ],
+          "answer": 1,
+          "explain": "Optimistic UI — update locally and instantly, reconcile with the server in the background — is the same responsiveness pattern reused across very different features."
+        }
+      ],
+      "resources": [
+        {
+          "label": "React Native — Profiling",
+          "url": "https://reactnative.dev/docs/profiling"
+        },
+        {
+          "label": "roadmap.sh — System design",
+          "url": "https://roadmap.sh/system-design"
+        }
+      ]
+    },
+    "m5-4": {
+      "content": "## The problem\n\nReading three worked case studies is not the same as producing one, cold, while someone watches you think and occasionally interrupts with a follow-up you didn't prepare for. The gap between recognizing a good answer and generating one under mild pressure is exactly what this checkpoint tests.\n\n## The idea\n\nNo new material. Pick one of the three case studies at random — have someone else pick for you if you can, so you don't subconsciously choose your strongest one — and work it end to end out loud, 35 to 40 minutes, timed, with nothing open except a blank page to sketch on.\n\n## Checkpoint\n\nWork through, out loud and from scratch:\n\n1. State the requirements-clarification sentence first, unprompted — don't let yourself skip straight to architecture.\n2. Draw the high-level architecture and name every component before you describe any of them in detail.\n3. Identify the single hardest problem in this design (the one piece of reasoning that actually separates a strong answer from a shallow one) and explain why it's hard before you explain your solution to it.\n4. State at least two explicit trade-offs — not just your chosen approach, but the alternative you rejected and why.\n5. Answer one self-generated follow-up: \"what changes about this design at 100x the scale?\"\n\n## Watch out\n\n- If you find yourself reciting the lesson's exact sentences rather than reasoning from the problem, that's a sign you memorized rather than understood — go back to that case study's module, not to this checkpoint's quiz.\n- A real interview includes interruptions and follow-ups you didn't plan for. If you have a willing partner, have them interrupt you mid-answer with a \"what if X instead?\" — that's a closer simulation than a silent, uninterrupted monologue.\n- Forty minutes is enough time to go deep on one case study properly; it is not enough time to also second-guess your approach halfway through and restart. Commit to a design and defend it, the way you would have to in the room.",
+      "tasks": [
+        "Have someone pick one of the three case studies for you at random, or roll a die, so you don't default to your strongest one.",
+        "Time yourself for 35–40 minutes and work the full case study out loud, recorded as a voice memo if you're alone.",
+        "Listen back and mark the moment, if any, where you recited rather than reasoned.",
+        "Write down one follow-up question a sharp interviewer would likely have asked that you didn't address, and answer it afterward."
+      ],
+      "quiz": [
+        {
+          "q": "Why pick the case study at random rather than choosing your strongest one yourself?",
+          "options": [
+            "Random selection is required by most interview processes",
+            "Choosing your own strongest case study avoids testing exactly the gap this checkpoint exists to find — the ability to perform under conditions you don't fully control",
+            "It doesn't matter either way",
+            "Only random selection produces a valid quiz score"
+          ],
+          "answer": 1,
+          "explain": "A self-selected \"easy mode\" case study defeats the point of a checkpoint, which is to surface weak spots, not to let you demonstrate only your strongest material."
+        },
+        {
+          "q": "What should you do if, during the mock, you realize you're reciting a lesson's exact wording rather than reasoning live?",
+          "options": [
+            "Keep going — reciting correctly is just as good as reasoning live",
+            "Note it, finish the attempt, and then revisit that specific case study's module before re-attempting cold later",
+            "Stop immediately and restart from the beginning",
+            "Switch to a different case study mid-attempt"
+          ],
+          "answer": 1,
+          "explain": "Recitation signals memorization rather than understanding; the fix is finishing the attempt honestly, then returning to the source material and re-testing cold recall later, not abandoning the attempt mid-way."
+        }
+      ],
+      "resources": [
+        {
+          "label": "roadmap.sh — System design",
+          "url": "https://roadmap.sh/system-design"
+        }
+      ]
+    }
+  }
+}

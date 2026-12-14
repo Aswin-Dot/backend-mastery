@@ -181,6 +181,25 @@ button {
 .iconbtn:hover svg { rotate: 25deg; transition: rotate 0.35s var(--ease); }
 .iconbtn--on:hover svg { rotate: none; }
 
+/* ── track switcher ───────────────────────────────────── */
+.trackswitch { display: flex; gap: 0.3rem; align-items: center; }
+.trackswitch__pill {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0 0.6rem;
+  border: 1px solid var(--ridge);
+  border-radius: var(--radius);
+  color: var(--ink-3);
+  text-decoration: none;
+  transition: 0.15s var(--ease);
+}
+.trackswitch__pill:hover { border-color: var(--amber-dim); color: var(--amber); }
+.trackswitch__pill--on { border-color: var(--amber-dim); color: var(--amber); background: rgba(232,163,61,0.08); }
+
 /* ── progress meter under masthead ─────────────────────── */
 .meter { height: 2px; background: var(--ridge); position: relative; overflow: hidden; }
 .meter__fill {

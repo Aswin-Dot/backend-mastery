@@ -1,15 +1,29 @@
 #!/usr/bin/env node
 // Validates a phase content JSON file against the outline and content rules.
 // Usage: node scripts/validate-content.mjs data/phases/content-p0.json [...more]
-// With no args, validates every content-*.json in data/phases/ and checks
-// that all outline modules are covered across the set.
+// With no file args, validates every content-*.json in the outline's phase
+// directory and checks that all outline modules are covered across the set.
+//
+// Defaults to the Backend Mastery track. For another track pass:
+//   node scripts/validate-content.mjs --outline data/outline-mobile.json --dir data/phases-mobile
 
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const outline = JSON.parse(readFileSync(join(root, "data/outline.json"), "utf8"));
+
+const rawArgs = process.argv.slice(2);
+let outlinePath = "data/outline.json";
+let dirPath = "data/phases";
+const args = [];
+for (let i = 0; i < rawArgs.length; i++) {
+  if (rawArgs[i] === "--outline") outlinePath = rawArgs[++i];
+  else if (rawArgs[i] === "--dir") dirPath = rawArgs[++i];
+  else args.push(rawArgs[i]);
+}
+
+const outline = JSON.parse(readFileSync(join(root, outlinePath), "utf8"));
 
 const allIds = new Map();
 for (const ph of outline.phases) for (const m of ph.modules) allIds.set(m.id, ph.id);
@@ -60,12 +74,11 @@ function validateFile(path) {
   }
 }
 
-const args = process.argv.slice(2);
 const files = args.length
   ? args
-  : readdirSync(join(root, "data/phases"))
+  : readdirSync(join(root, dirPath))
       .filter((f) => f.startsWith("content-") && f.endsWith(".json"))
-      .map((f) => join(root, "data/phases", f));
+      .map((f) => join(root, dirPath, f));
 
 for (const f of files) validateFile(f);
 

@@ -1,5 +1,16 @@
 # Content Spec — Backend Mastery module content
 
+This spec is written for the **Backend Mastery** track specifically (its facts below — his stack, his practice
+projects — belong to that track). **Mobile Architecture Mastery** (`data/outline-mobile.json`,
+`data/phases-mobile/`) follows the same narrative arc, markdown subset, and hard rules below, but with its own
+facts: he's an Engineering Lead at Edirq on SameGen (React Native/TypeScript, Expo/EAS, Node/Postgres, PostHog,
+Claude Code), targeting senior/lead/VP-of-mobile roles, with proof points at SameGen (led 3 devs, 1,600+ members
+in 2 weeks), Pikvita (5k+ downloads, 450+ interviews) and Minto (100k+ downloads) to draw on instead of the five
+Node/Supabase practice projects named below. One important difference in the hard rules below: **the validator's
+raw-HTML check also flags TypeScript generics and JSX tags** (`getEnforcing<Spec>`, `<FlatList>`) because it
+matches any `<letter`, case-insensitive — write code samples without angle brackets (`as Spec` instead of a
+generic, `Row({ item })` instead of `<Row item={item} />`) rather than fighting the linter.
+
 Lesson content for an interactive 45-day backend learning site built for **Aswin** — a senior React Native developer becoming a backend engineer and tech lead.
 
 **What he already knows:** TypeScript, React Native, mobile app architecture, consuming REST APIs, git, shipping to app stores.
