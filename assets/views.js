@@ -324,6 +324,21 @@ export function moduleView(store, mod, content) {
     </div>`
     : "";
 
+  // Agent review drill: an agent-written change with planted bugs. The answer
+  // stays hidden until the reader has tried, so it's a button, not a trap callout.
+  const drill = content.drill;
+  const drillHtml = drill
+    ? `
+    <section class="drill">
+      <div class="drill__kicker">Agent review drill</div>
+      <h3 class="drill__title">${escapeHtml(drill.title)}</h3>
+      <div class="prose">${renderMarkdown(drill.brief)}</div>
+      <div class="prose drill__code">${renderMarkdown(drill.code)}</div>
+      <button class="btn btn--ghost drill__btn" id="drill-reveal" aria-expanded="false" aria-controls="drill-answer">Reveal the bugs</button>
+      <div class="prose drill__answer" id="drill-answer" hidden>${renderMarkdown(drill.answer)}</div>
+    </section>`
+    : "";
+
   const resourcesHtml = resources.length
     ? `
     <section class="block">
@@ -370,6 +385,7 @@ export function moduleView(store, mod, content) {
 
       <article class="prose">${bodyHtml}</article>
       ${trapHtml}
+      ${drillHtml}
       ${tasksHtml}
       ${quizHtml}
       ${resourcesHtml}

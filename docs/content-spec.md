@@ -35,13 +35,16 @@ Write ONE JSON file per phase at `data/phases/content-<phaseId>.json`:
         { "q": "<question>", "options": ["a", "b", "c", "d"], "answer": 2, "explain": "<why>" }
       ],
       "resources": [ { "label": "<name>", "url": "https://..." } ],
-      "trap": { "title": "<name>", "content": "<markdown>" }
+      "trap": { "title": "<name>", "content": "<markdown>" },
+      "drill": { "title": "<name>", "brief": "<markdown>", "code": "<markdown>", "answer": "<markdown>" }
     }
   }
 }
 ```
 
 - `trap` is OPTIONAL — include only where the module is about a failure mode you want him to experience deliberately.
+- `drill` is the **agent review drill** — one per phase, on the module where it fits best. `brief` sets the scene ("an agent wrote this and says it's production-ready"), `code` is a realistic agent-written diff, design summary or PR description with 4–7 planted problems, and `answer` lists each problem, why it matters, and the fix. The answer stays hidden behind a "Reveal the bugs" button. Plant the mistakes agents actually make (see below), not contrived ones.
+- **Build modules** (`"type": "build"`) end their `tasks` with the agent-first pass: build it with a coding agent, predict before running, explain every line out loud, break it on purpose once, rewrite the most critical piece by hand.
 - `quiz`: 3–5 questions, 4 options each, `answer` is the 0-based index, distractors must be plausible, `explain` teaches in 1–3 sentences.
 - `tasks`: 3–7 concrete do-this items ("Write X", "Run Y and observe Z"), never vague ("understand X").
 - `resources`: 2–5 REAL urls only — official docs (nodejs.org, expressjs.com, zod.dev, postgresql.org, supabase.com/docs, developer.mozilla.org, docs.nestjs.com, docs.bullmq.io, redis.io, docs.docker.com, docs.github.com, docs.aws.amazon.com, stripe.com/docs) or roadmap.sh tracks. **Never invent a URL.** Prefer stable top-level doc pages over deep anchors.
@@ -54,9 +57,13 @@ Every module's `content` follows this narrative arc, using these `##` headings e
 2. `## The idea` — plain-English explanation with ONE strong analogy from his world (mobile dev, apps, everyday life). Never use jargon before defining it.
 3. `## In practice` — concrete code. Short focused snippets with commentary between them, never one giant blob. TypeScript unless the topic is SQL/shell/config.
 4. `## In your world` — 1–2 paragraphs connecting to his five practice projects and/or his work backend's patterns. This is where transfer actually happens; don't skip or pad it.
-5. `## Watch out` — 2–4 bullet gotchas and misconceptions.
+5. `## Why it's this way` — 1–2 paragraphs on the history and constraints that produced this design: what problem it solved, what it replaced, what it costs. This is the knowledge that lets him judge an agent's output instead of accepting it.
+6. `## What the agent gets wrong` — 3–5 bullets on the mistakes coding agents typically make on this topic (outdated APIs, missing cleanup, races, security shortcuts, generic patterns that ignore this codebase's rules, tests that test the mock), each with how to spot it in review. Checkpoint and leadership modules can instead turn this into an exercise: ask an agent the checkpoint questions and grade its answers.
+7. `## Watch out` — 2–4 bullet gotchas and misconceptions.
 
-Checkpoint modules (`"type": "checkpoint"` in the outline) additionally end with `## Checkpoint` — 4–6 oral-exam-style questions he must answer cold, out loud, with no notes. These are NOT the quiz; they have no options and no answers listed. Model them on "what breaks if I delete this line?"
+**Why sections 5 and 6 exist:** most code is now written with AI agents. The path's job is to build the mental models, history and review instincts that let him direct agents and catch what they get wrong — not to drill syntax an agent can produce. The validator requires both headings in every module.
+
+Checkpoint modules (`"type": "checkpoint"` in the outline) additionally have `## Checkpoint` (before `## Watch out` or at the end) — 4–6 oral-exam-style questions he must answer cold, out loud, with no notes. These are NOT the quiz; they have no options and no answers listed. Model them on "what breaks if I delete this line?"
 
 **Length:** 600–1000 words for core modules; 300–500 for side quests (they point into existing project guides rather than re-teaching).
 

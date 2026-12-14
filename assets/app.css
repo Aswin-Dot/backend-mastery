@@ -685,6 +685,40 @@ button {
 .trap .prose { max-width: none; }
 .trap .prose h2 { display: none; }
 
+/* agent review drill */
+.drill {
+  max-width: var(--measure);
+  margin: 2.6rem 0;
+  border: 1px solid rgba(111,174,125,0.4);
+  border-left: 3px solid var(--moss);
+  border-radius: var(--radius);
+  background: linear-gradient(100deg, rgba(111,174,125,0.08), rgba(24,33,30,0.4) 60%);
+  padding: 1.2rem 1.4rem;
+}
+.drill__kicker {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--moss);
+  margin-bottom: 0.3rem;
+}
+.drill__title {
+  font-family: var(--display);
+  font-variation-settings: "SOFT" 20, "WONK" 1;
+  font-weight: 600;
+  font-size: 1.22rem;
+  margin: 0 0 0.6rem;
+  letter-spacing: -0.012em;
+}
+.drill .prose { max-width: none; }
+.drill__btn { margin-top: 1rem; }
+.drill__answer {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px dashed var(--ridge-2);
+}
+
 /* section blocks in reader */
 .block { max-width: var(--measure); margin-top: 3.2rem; }
 .block__head {

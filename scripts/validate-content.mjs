@@ -11,6 +11,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const HTML_RE = /<[a-z]+[\s>]/i; // any <letter… — also catches JSX and TS generics, so write samples without them
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const rawArgs = process.argv.slice(2);
@@ -50,7 +52,7 @@ function validateFile(path) {
     covered.add(id);
     if (typeof mod.content !== "string" || mod.content.length < 400)
       errors.push(`${where}: content missing or too short (<400 chars)`);
-    if (/<[a-z]+[\s>]/i.test(mod.content || ""))
+    if (HTML_RE.test(mod.content || ""))
       errors.push(`${where}: content appears to contain raw HTML`);
     if (!Array.isArray(mod.tasks) || mod.tasks.length < 2)
       errors.push(`${where}: needs >=2 tasks`);
@@ -71,6 +73,18 @@ function validateFile(path) {
     }
     if (mod.trap && (!mod.trap.title || !mod.trap.content))
       errors.push(`${where}: trap needs title + content`);
+    if (mod.drill) {
+      for (const k of ["title", "brief", "code", "answer"])
+        if (typeof mod.drill[k] !== "string" || !mod.drill[k].trim())
+          errors.push(`${where}: drill needs a non-empty "${k}"`);
+      for (const k of ["brief", "code", "answer"])
+        if (HTML_RE.test(mod.drill[k] || "")) errors.push(`${where}: drill.${k} appears to contain raw HTML`);
+    }
+    // Every module teaches the "why" and how to review an agent's version of it.
+    if (typeof mod.content === "string") {
+      for (const h of ["## Why it's this way", "## What the agent gets wrong"])
+        if (!mod.content.includes(h)) errors.push(`${where}: content missing "${h}" section`);
+    }
   }
 }
 

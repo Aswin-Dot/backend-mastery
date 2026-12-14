@@ -184,9 +184,18 @@ function wireModule(mod, content) {
     const label = opts.forced ? " (self-attested)" : "";
     syncQuietly(`progress: day ${mod.day} — ${mod.title}${label}`);
     const next = store.core.find((m) => !store.isDone(m.id));
-    toast(next ? `Day ${mod.day} logged. Next up: ${next.title}` : "That was the last one. All 45 days complete.", "ok");
+    toast(next ? `Day ${mod.day} logged. Next up: ${next.title}` : `That was the last one. All ${store.total} days complete.`, "ok");
     showModule(mod.id);
   };
+
+  const reveal = document.getElementById("drill-reveal");
+  reveal?.addEventListener("click", () => {
+    const answer = document.getElementById("drill-answer");
+    const open = answer.hidden;
+    answer.hidden = !open;
+    reveal.setAttribute("aria-expanded", String(open));
+    reveal.textContent = open ? "Hide the answer" : "Reveal the bugs";
+  });
 
   document.getElementById("finish")?.addEventListener("click", () => finish());
   document.getElementById("force")?.addEventListener("click", () => finish({ forced: true }));
