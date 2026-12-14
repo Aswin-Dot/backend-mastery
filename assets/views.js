@@ -356,13 +356,16 @@ export function moduleView(store, mod, content) {
 
   const answered = (state.quizAnswers || []).filter(Number.isInteger).length;
   const tasksLeft = tasks.length - checks.filter(Boolean).length;
-  const ready = tasksLeft <= 0 && answered >= quiz.length;
+  // A lesson with lab code is only ready once its CI checks pass on the learner's work branch.
+  const code = content.code;
+  const codeOk = !code || store.codeStatus?.get(mod.id) === "passing";
+  const ready = tasksLeft <= 0 && answered >= quiz.length && codeOk;
 
   const stateLine = done
     ? `Completed <b>${new Date(state.completedAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</b>`
     : ready
       ? `Ready to mark <b>day ${mod.day}</b> complete`
-      : `<b>${Math.max(tasksLeft, 0)}</b> task${tasksLeft === 1 ? "" : "s"} left${quiz.length ? ` · quiz ${answered}/${quiz.length}` : ""}`;
+      : finishHint(tasksLeft, answered, quiz.length, code, codeOk);
 
   return `
     ${masthead(store)}
@@ -383,6 +386,7 @@ export function moduleView(store, mod, content) {
         </div>
       </div>
 
+      ${code ? codeCard(code) : ""}
       <article class="prose">${bodyHtml}</article>
       ${trapHtml}
       ${drillHtml}
@@ -406,6 +410,52 @@ export function moduleView(store, mod, content) {
         ${nextMod ? `<a href="#/${b}module/${nextMod.id}" style="text-align:right"><small>Day ${nextMod.day} →</small><span>${escapeHtml(nextMod.title)}</span></a>` : "<span></span>"}
       </nav>
     </main>`;
+}
+
+/** What's still missing before a module can be marked complete. Shared with app.js. */
+export function finishHint(tasksLeft, answered, quizTotal, code, codeOk) {
+  const parts = [];
+  if (tasksLeft > 0) parts.push(`<b>${tasksLeft}</b> task${tasksLeft === 1 ? "" : "s"} left`);
+  if (answered < quizTotal) parts.push(`quiz ${answered}/${quizTotal}`);
+  if (code && !codeOk) parts.push(`CI checks not passing on <code>work/${escapeHtml(code.lesson)}</code>`);
+  return parts.join(" · ") || "Almost there";
+}
+
+/** Links into the lab repo for a lesson that has code, plus a live CI status line. */
+export function codeLinks(code) {
+  const gh = `https://github.com/${code.repo}`;
+  const start = `lesson/${code.lesson}-start`;
+  return {
+    start: `${gh}/tree/${start}`,
+    brief: `${gh}/blob/${start}/lessons/${code.lesson}/LESSON.md`,
+    pr: `${gh}/compare/${start}...work/${code.lesson}?expand=1`,
+    solution: `${gh}/compare/${start}...lesson/${code.lesson}-done`,
+    checks: `${gh}/actions?query=branch%3Awork%2F${encodeURIComponent(code.lesson)}`,
+  };
+}
+
+function codeCard(code) {
+  const l = codeLinks(code);
+  const repoName = code.repo.split("/")[1];
+  const cmd = [
+    `git clone https://github.com/${code.repo}  # once`,
+    `cd ${repoName} && git fetch origin`,
+    `git switch -c work/${code.lesson} origin/lesson/${code.lesson}-start`,
+    code.project ? `cd ${code.project} && npm ci && npm test` : `npm ci && npm test`,
+  ].join("\n");
+  return `
+    <section class="code" aria-label="Lesson code">
+      <div class="code__kicker">Lesson code · ${escapeHtml(code.repo)}</div>
+      <p class="code__lead">This lesson has a ready-to-run starting point, a brief, and tests that define done. Your code is done when CI is green on your pull request.</p>
+      <pre class="code__cmd"><code>${escapeHtml(cmd)}</code></pre>
+      <div class="code__links">
+        <a class="btn" href="${escapeHtml(l.start)}" target="_blank" rel="noopener noreferrer">Start branch</a>
+        <a class="btn" href="${escapeHtml(l.brief)}" target="_blank" rel="noopener noreferrer">Brief</a>
+        <a class="btn" href="${escapeHtml(l.pr)}" target="_blank" rel="noopener noreferrer">Open your PR</a>
+        <a class="btn btn--ghost" href="${escapeHtml(l.solution)}" target="_blank" rel="noopener noreferrer">Compare with solution</a>
+      </div>
+      <div class="code__status" id="code-status" data-state="checking">Checking CI for <code>work/${escapeHtml(code.lesson)}</code>…</div>
+    </section>`;
 }
 
 /** Escape, then allow only inline code/bold/links — used for tasks and quiz text. */

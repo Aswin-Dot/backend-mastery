@@ -36,7 +36,8 @@ Write ONE JSON file per phase at `data/phases/content-<phaseId>.json`:
       ],
       "resources": [ { "label": "<name>", "url": "https://..." } ],
       "trap": { "title": "<name>", "content": "<markdown>" },
-      "drill": { "title": "<name>", "brief": "<markdown>", "code": "<markdown>", "answer": "<markdown>" }
+      "drill": { "title": "<name>", "brief": "<markdown>", "code": "<markdown>", "answer": "<markdown>" },
+      "code": { "repo": "Aswin-Dot/rn-lab", "lesson": "m1-4", "project": "hello-api" }
     }
   }
 }
@@ -44,6 +45,7 @@ Write ONE JSON file per phase at `data/phases/content-<phaseId>.json`:
 
 - `trap` is OPTIONAL — include only where the module is about a failure mode you want him to experience deliberately.
 - `drill` is the **agent review drill** — one per phase, on the module where it fits best. `brief` sets the scene ("an agent wrote this and says it's production-ready"), `code` is a realistic agent-written diff, design summary or PR description with 4–7 planted problems, and `answer` lists each problem, why it matters, and the fix. The answer stays hidden behind a "Reveal the bugs" button. Plant the mistakes agents actually make (see below), not contrived ones.
+- `code` links a module to its **lab repo** (`Aswin-Dot/rn-lab` for the mobile track, `Aswin-Dot/backend-lab` for this one). `lesson` must equal the module id; `project` is the folder inside the repo when there is one. The lab has two branches per lesson: `lesson/<id>-start` (brief in `lessons/<id>/LESSON.md`, `TODO`s, failing tests) and `lesson/<id>-done` (reference solution). The site shows a Lesson code card with the commands and links, reads CI status for the learner's `work/<id>` branch, and only enables "Mark complete" once those checks pass. Tasks for a code module start with "Start from `lesson/<id>-start` …" and include "Open a PR from `work/<id>` … and get the CI checks green."
 - **Build modules** (`"type": "build"`) end their `tasks` with the agent-first pass: build it with a coding agent, predict before running, explain every line out loud, break it on purpose once, rewrite the most critical piece by hand.
 - `quiz`: 3–5 questions, 4 options each, `answer` is the 0-based index, distractors must be plausible, `explain` teaches in 1–3 sentences.
 - `tasks`: 3–7 concrete do-this items ("Write X", "Run Y and observe Z"), never vague ("understand X").

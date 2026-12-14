@@ -1,7 +1,7 @@
 /** Router, boot, and event wiring. */
 
 import { Store, hasLocalProgress, seedLocalProgress } from "./store.js";
-import { roadmapView, moduleView, settingsView } from "./views.js";
+import { roadmapView, moduleView, settingsView, finishHint, codeLinks } from "./views.js";
 
 const root = document.getElementById("app");
 const contentCache = new Map(); // keyed "<trackId>:<phaseId>"
@@ -59,6 +59,7 @@ async function ensureStore(trackId) {
   }
   const s = new Store(outline, track);
   s.allTracks = tracks;
+  s.codeStatus = new Map(); // moduleId → CI state of the learner's work branch (in memory only)
   stores.set(track.id, s);
 
   // Reconcile with the repo in the background so another device's progress shows up.
@@ -131,7 +132,8 @@ function wireModule(mod, content) {
     const checks = state.tasks || [];
     const answered = (state.quizAnswers || []).filter(Number.isInteger).length;
     const left = tasks.length - checks.filter(Boolean).length;
-    const ready = left <= 0 && answered >= quiz.length;
+    const codeOk = !content.code || store.codeStatus.get(mod.id) === "passing";
+    const ready = left <= 0 && answered >= quiz.length && codeOk;
 
     const line = document.getElementById("finish-state");
     const btn = document.getElementById("finish");
@@ -140,7 +142,7 @@ function wireModule(mod, content) {
     if (line && !store.isDone(mod.id)) {
       line.innerHTML = ready
         ? `Ready to mark <b>day ${mod.day}</b> complete`
-        : `<b>${Math.max(left, 0)}</b> task${left === 1 ? "" : "s"} left${quiz.length ? ` · quiz ${answered}/${quiz.length}` : ""}`;
+        : finishHint(left, answered, quiz.length, content.code, codeOk);
     }
     if (btn) btn.disabled = !ready;
     if (force && ready) force.remove();
@@ -188,6 +190,14 @@ function wireModule(mod, content) {
     showModule(mod.id);
   };
 
+  if (content.code) {
+    showCodeStatus(content.code, store.codeStatus.get(mod.id) || "checking");
+    checkCode(mod, content.code).then((state) => {
+      showCodeStatus(content.code, state);
+      refreshFinish();
+    });
+  }
+
   const reveal = document.getElementById("drill-reveal");
   reveal?.addEventListener("click", () => {
     const answer = document.getElementById("drill-answer");
@@ -204,6 +214,66 @@ function wireModule(mod, content) {
     syncQuietly(`progress: reopened day ${mod.day} — ${mod.title}`);
     showModule(mod.id);
   });
+}
+
+/* ── lab code: CI status for the learner's work branch ── */
+
+const CODE_TTL_MS = 60_000;
+const codeCheckedAt = new Map(); // moduleId → timestamp of the last status fetch
+
+const CODE_TEXT = {
+  checking: (b) => `Checking CI for <code>${b}</code>…`,
+  passing: (b) => `✓ Checks passing on <code>${b}</code>. The code part of this lesson is done.`,
+  failing: (b, l) => `✗ Checks failing on <code>${b}</code>. <a href="${l.checks}" target="_blank" rel="noopener noreferrer">See the run</a>`,
+  running: (b, l) => `● Checks running on <code>${b}</code>… <a href="${l.checks}" target="_blank" rel="noopener noreferrer">Watch</a>`,
+  none: (b) => `No CI run on <code>${b}</code> yet. Push the branch (or open the PR) to run the checks.`,
+  nobranch: (b) => `No <code>${b}</code> branch yet. Create it from the start branch with the commands above.`,
+  error: () => `Couldn't reach GitHub to check CI. Try again in a minute.`,
+};
+
+function showCodeStatus(code, state) {
+  const el = document.getElementById("code-status");
+  if (!el) return;
+  el.dataset.state = state;
+  el.innerHTML = (CODE_TEXT[state] || CODE_TEXT.error)(`work/${escapeText(code.lesson)}`, codeLinks(code));
+}
+
+/** passing | failing | running | none | nobranch | error — cached for a minute per module. */
+async function checkCode(mod, code) {
+  const cached = store.codeStatus.get(mod.id);
+  if (cached && cached !== "error" && Date.now() - (codeCheckedAt.get(mod.id) || 0) < CODE_TTL_MS) return cached;
+
+  const state = await fetchCodeStatus(code).catch(() => "error");
+  store.codeStatus.set(mod.id, state);
+  codeCheckedAt.set(mod.id, Date.now());
+  return state;
+}
+
+async function fetchCodeStatus(code) {
+  const api = `https://api.github.com/repos/${code.repo}`;
+  const branch = `work/${code.lesson}`;
+  const token = store.settings.token;
+
+  // The lab repos are public, so anonymous reads work. A fine-grained token scoped to
+  // another repo can be refused here, so fall back to anonymous on 401/403.
+  const get = async (url) => {
+    const base = { Accept: "application/vnd.github+json" };
+    let res = await fetch(url, { headers: token ? { ...base, Authorization: `Bearer ${token}` } : base });
+    if (token && (res.status === 401 || res.status === 403)) res = await fetch(url, { headers: base });
+    return res;
+  };
+
+  const head = await get(`${api}/branches/${branch}`);
+  if (head.status === 404) return "nobranch";
+  if (!head.ok) return "error";
+  const sha = (await head.json()).commit?.sha;
+
+  const runs = await get(`${api}/commits/${sha}/check-runs?per_page=50`);
+  if (!runs.ok) return "error";
+  const { check_runs: checks = [] } = await runs.json();
+  if (!checks.length) return "none";
+  if (checks.some((c) => c.status !== "completed")) return "running";
+  return checks.every((c) => ["success", "skipped", "neutral"].includes(c.conclusion)) ? "passing" : "failing";
 }
 
 function escapeText(s) {

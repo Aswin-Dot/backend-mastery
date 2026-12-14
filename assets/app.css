@@ -685,6 +685,47 @@ button {
 .trap .prose { max-width: none; }
 .trap .prose h2 { display: none; }
 
+/* lesson code (lab repo) card */
+.code {
+  max-width: var(--measure);
+  margin: 0 0 2.4rem;
+  border: 1px solid var(--ridge-2);
+  border-left: 3px solid var(--amber);
+  border-radius: var(--radius);
+  background: var(--basalt-2);
+  padding: 1.1rem 1.3rem;
+}
+.code__kicker {
+  font-family: var(--mono);
+  font-size: 0.62rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 0.4rem;
+}
+.code__lead { margin: 0 0 0.8rem; color: var(--ink-2); }
+.code__cmd {
+  margin: 0 0 0.9rem;
+  padding: 0.7rem 0.9rem;
+  background: var(--basalt);
+  border: 1px solid var(--ridge);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.6;
+  color: var(--ink);
+}
+.code__links { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.code__status {
+  margin-top: 0.9rem;
+  font-size: 0.9rem;
+  color: var(--ink-2);
+}
+.code__status[data-state="passing"] { color: var(--moss); }
+.code__status[data-state="failing"] { color: var(--rust); }
+.code__status a { color: inherit; }
+
 /* agent review drill */
 .drill {
   max-width: var(--measure);

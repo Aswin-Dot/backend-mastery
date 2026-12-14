@@ -80,6 +80,12 @@ function validateFile(path) {
       for (const k of ["brief", "code", "answer"])
         if (HTML_RE.test(mod.drill[k] || "")) errors.push(`${where}: drill.${k} appears to contain raw HTML`);
     }
+    if (mod.code) {
+      const { repo, lesson, project } = mod.code;
+      if (!/^[\w.-]+\/[\w.-]+$/.test(repo || "")) errors.push(`${where}: code.repo must be "owner/name"`);
+      if (lesson !== id) errors.push(`${where}: code.lesson must equal the module id (${id})`);
+      if (project !== undefined && !/^[\w.-]+$/.test(project)) errors.push(`${where}: code.project must be a folder name`);
+    }
     // Every module teaches the "why" and how to review an agent's version of it.
     if (typeof mod.content === "string") {
       for (const h of ["## Why it's this way", "## What the agent gets wrong"])
