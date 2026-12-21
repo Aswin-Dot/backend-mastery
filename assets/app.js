@@ -228,17 +228,19 @@ const CODE_TEXT = {
   running: (b, l) => `● Checks running on <code>${b}</code>… <a href="${l.checks}" target="_blank" rel="noopener noreferrer">Watch</a>`,
   none: (b) => `No CI run on <code>${b}</code> yet. Push the branch (or open the PR) to run the checks.`,
   nobranch: (b) => `No <code>${b}</code> branch yet. Create it from the start branch with the commands above.`,
-  error: () => `Couldn't reach GitHub to check CI. Try again in a minute.`,
+  hidden: (b, l, repo) =>
+    `Can't see <code>${repo}</code>: it's private, and the GitHub token in <a href="#/${store.track.basePath ? `${store.track.basePath}/` : ""}settings">Settings</a> can't read it. Make the repo public, or give that token read access to it (Actions and Contents).`,
+  error: () => `Couldn't reach GitHub to check CI. Try again in a minute, or add a GitHub token in Settings (anonymous checks are limited to 60 an hour).`,
 };
 
 function showCodeStatus(code, state) {
   const el = document.getElementById("code-status");
   if (!el) return;
   el.dataset.state = state;
-  el.innerHTML = (CODE_TEXT[state] || CODE_TEXT.error)(`work/${escapeText(code.lesson)}`, codeLinks(code));
+  el.innerHTML = (CODE_TEXT[state] || CODE_TEXT.error)(`work/${escapeText(code.lesson)}`, codeLinks(code), escapeText(code.repo));
 }
 
-/** passing | failing | running | none | nobranch | error — cached for a minute per module. */
+/** passing | failing | running | none | nobranch | hidden | error — cached for a minute per module. */
 async function checkCode(mod, code) {
   const cached = store.codeStatus.get(mod.id);
   if (cached && cached !== "error" && Date.now() - (codeCheckedAt.get(mod.id) || 0) < CODE_TTL_MS) return cached;
@@ -254,26 +256,34 @@ async function fetchCodeStatus(code) {
   const branch = `work/${code.lesson}`;
   const token = store.settings.token;
 
-  // The lab repos are public, so anonymous reads work. A fine-grained token scoped to
-  // another repo can be refused here, so fall back to anonymous on 401/403.
+  // Use the token when there is one (private repos need it). A token that can't see this
+  // repo answers 401/403/404, so retry anonymously: that works for a public repo.
   const get = async (url) => {
     const base = { Accept: "application/vnd.github+json" };
     let res = await fetch(url, { headers: token ? { ...base, Authorization: `Bearer ${token}` } : base });
-    if (token && (res.status === 401 || res.status === 403)) res = await fetch(url, { headers: base });
+    if (token && [401, 403, 404].includes(res.status)) res = await fetch(url, { headers: base });
     return res;
   };
+
+  // GitHub answers 404 for a private repo you can't read, so check the repo first;
+  // otherwise "can't see it" would look like "no branch yet".
+  const repo = await get(api);
+  if (repo.status === 404) return "hidden";
+  if (!repo.ok) return "error";
 
   const head = await get(`${api}/branches/${branch}`);
   if (head.status === 404) return "nobranch";
   if (!head.ok) return "error";
   const sha = (await head.json()).commit?.sha;
 
-  const runs = await get(`${api}/commits/${sha}/check-runs?per_page=50`);
-  if (!runs.ok) return "error";
-  const { check_runs: checks = [] } = await runs.json();
-  if (!checks.length) return "none";
-  if (checks.some((c) => c.status !== "completed")) return "running";
-  return checks.every((c) => ["success", "skipped", "neutral"].includes(c.conclusion)) ? "passing" : "failing";
+  // Workflow runs for the branch's latest commit (the push run and the pull-request run).
+  // The Actions API works with a fine-grained token that has "Actions: read".
+  const res = await get(`${api}/actions/runs?head_sha=${sha}&per_page=20`);
+  if (!res.ok) return "error";
+  const { workflow_runs: runs = [] } = await res.json();
+  if (!runs.length) return "none";
+  if (runs.some((r) => r.status !== "completed")) return "running";
+  return runs.every((r) => ["success", "skipped", "neutral"].includes(r.conclusion)) ? "passing" : "failing";
 }
 
 function escapeText(s) {
