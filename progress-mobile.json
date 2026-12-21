@@ -1,9 +1,9 @@
 {
   "version": 1,
   "startsOn": "2026-12-21",
-  "startedAt": null,
-  "lastActivity": "2026-12-21T13:11:23.013Z",
-  "lastSynced": null,
+  "startedAt": "2026-12-21T13:11:42.955Z",
+  "lastActivity": "2026-12-21T13:11:42.955Z",
+  "lastSynced": "2026-12-21T13:11:27.201Z",
   "dailyMinutes": 75,
   "timezone": "Asia/Kolkata",
   "modules": {
@@ -23,7 +23,9 @@
         1,
         1
       ],
-      "quizScore": 1
+      "quizScore": 1,
+      "status": "done",
+      "completedAt": "2026-12-21T13:11:42.955Z"
     }
   }
 }
