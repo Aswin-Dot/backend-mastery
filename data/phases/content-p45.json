@@ -301,6 +301,31 @@
         "brief": "An agent ported the Task Manager's update route to NestJS. The e2e test passes. Compare it with what the Express version enforced, and find what got lost.",
         "code": "```ts\n@Controller('tasks')\nexport class TasksController {\n  private service = new TasksService(new PrismaClient());\n\n  @Patch(':id')\n  async update(@Param('id') id: string, @Body() body: any) {\n    try {\n      return await this.service.update(id, body);\n    } catch (e) {\n      return { error: e.message };\n    }\n  }\n}\n\n// main.ts\napp.useGlobalPipes(new ValidationPipe());\n```",
         "answer": "1. **No auth guard.** The Express route sat behind JWT middleware; this controller has no `@UseGuards(JwtAuthGuard)`, so anyone can update any task.\n2. **No ownership check.** Even with auth, `update(id, body)` doesn't check that the task belongs to the caller. Pass the user from the request and enforce it (or use the RLS-scoped client).\n3. **`@Body() body: any` skips validation.** `ValidationPipe` only validates classes with decorators. Use an `UpdateTaskDto`, and enable `whitelist: true, forbidNonWhitelisted: true` so clients can't set `userId` or other fields (mass assignment).\n4. **`new TasksService(new PrismaClient())`** bypasses dependency injection: a new database client per controller, no way to swap in a fake in tests, and no shared lifecycle.\n5. **Errors returned as 200.** The catch turns every failure (not found, validation, database down) into a 200 with an error body. Let Nest's exception filters map errors to proper status codes.\n6. **The e2e test passing proves little** if it uses one user and valid input. Add tests for another user's task, extra fields and a missing task."
+      },
+      "walkthrough": {
+        "title": "Port one resource to Nest, in order",
+        "steps": [
+          {
+            "title": "Fix the target first",
+            "body": "Before writing any Nest code, save real responses from the Express version: a list, a single item, a 401, a 404, a validation failure. These are what \"identical\" means. You'll diff against them at the end."
+          },
+          {
+            "title": "Generate, then fill in",
+            "body": "`nest g resource notes` creates the module, controller, service and DTO files. Move logic in this order: DTOs (the shapes), the service (rules and data), then the controller (routes). Each step compiles before you start the next."
+          },
+          {
+            "title": "Turn on the global behaviour once",
+            "body": "Validation pipe with `whitelist` and `forbidNonWhitelisted`, the auth guard registered globally with a `@Public()` escape hatch, and one exception filter that produces your error shape.\n\nSet these up in the first hour. Adding them after ten routes exist means re-testing all ten."
+          },
+          {
+            "title": "Test at two levels",
+            "body": "Unit-test the service with a fake database provider. Then a few end-to-end tests through HTTP: 401 without a token, 404 for a missing note, 400 for a bad body.\n\nThe end-to-end tests are the ones that prove the global settings are actually on."
+          },
+          {
+            "title": "Diff against the saved responses",
+            "body": "Call the same endpoints on the Nest app and compare with what you saved. Differences in status codes or error bodies are the bugs a mobile client would hit. Then port a second resource and time it: the drop is the measure of what you learned."
+          }
+        ]
       }
     }
   }

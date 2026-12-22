@@ -257,7 +257,15 @@
             "body": "Name the numbers: time from swipe to first frame, share of plays that stall, megabytes downloaded per minute watched, and memory on a low-end Android device. A design answer that ends with how to measure it reads as someone who has shipped one."
           }
         ]
-      }
+      },
+      "videos": [
+        {
+          "title": "Design Instagram Feed or TikTok. Android/iOS Mobile System Design",
+          "by": "Alexey Glukharev",
+          "url": "https://www.youtube.com/watch?v=GFFFdIvfJgM",
+          "why": "A feed designed from the mobile client side, which is rare: most videos on this topic only cover the servers."
+        }
+      ]
     },
     "m5-4": {
       "content": "## The problem\n\nReading three worked case studies is not the same as producing one, cold, while someone watches you think and occasionally interrupts with a follow-up you didn't prepare for. The gap between recognizing a good answer and generating one under mild pressure is exactly what this checkpoint tests.\n\n## The idea\n\nNo new material. Pick one of the three case studies at random — have someone else pick for you if you can, so you don't subconsciously choose your strongest one — and work it end to end out loud, 35 to 40 minutes, timed, with nothing open except a blank page to sketch on.\n\n## Why it's this way\n\nDesign rounds are run cold because real design discussions are: someone asks \"how would we build this?\" in a meeting and expects a structured answer, not a research project. The framework (clarify, design the architecture, dig into the hard parts, discuss trade-offs) exists so you spend your limited time on the decisions that matter rather than drawing boxes.\n\n## What the agent gets wrong\n\nAfter your own cold attempt, ask an agent the same prompt and act as the interviewer:\n\n- Interrupt it with \"what happens offline?\" and \"what does the user see?\"\n- Ask for the cost of each choice it made.\n- Note where it gives a long generic answer to a specific question.\n\nThen check your own recording for the same habits. Agents are a useful mirror for padding and for skipping trade-offs.\n\n## Checkpoint\n\nWork through, out loud and from scratch:\n\n1. State the requirements-clarification sentence first, unprompted — don't let yourself skip straight to architecture.\n2. Draw the high-level architecture and name every component before you describe any of them in detail.\n3. Identify the single hardest problem in this design (the one piece of reasoning that actually separates a strong answer from a shallow one) and explain why it's hard before you explain your solution to it.\n4. State at least two explicit trade-offs — not just your chosen approach, but the alternative you rejected and why.\n5. Answer one self-generated follow-up: \"what changes about this design at 100x the scale?\"\n\n## Watch out\n\n- If you find yourself reciting the lesson's exact sentences rather than reasoning from the problem, that's a sign you memorized rather than understood — go back to that case study's module, not to this checkpoint's quiz.\n- A real interview includes interruptions and follow-ups you didn't plan for. If you have a willing partner, have them interrupt you mid-answer with a \"what if X instead?\" — that's a closer simulation than a silent, uninterrupted monologue.\n- Forty minutes is enough time to go deep on one case study properly; it is not enough time to also second-guess your approach halfway through and restart. Commit to a design and defend it, the way you would have to in the room.",
@@ -296,7 +304,32 @@
           "label": "roadmap.sh — System design",
           "url": "https://roadmap.sh/system-design"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "The first five minutes of a design answer",
+        "steps": [
+          {
+            "title": "Use a prompt that is not one of the three",
+            "body": "\"Design the mobile client for a ride-hailing rider app.\" Practise the opening on this one; the opening is where most answers go wrong."
+          },
+          {
+            "title": "Ask before drawing",
+            "body": "\"Before I design anything: are we covering request-a-ride and live tracking only, or payments too? Does it need to work on poor networks? Roughly what scale?\"\n\nThree questions, then stop and listen. Starting to draw boxes immediately is the most common mistake."
+          },
+          {
+            "title": "State the hard parts",
+            "body": "\"The interesting problems here are a live location stream on a moving, unreliable connection, and a ride state that must never be wrong: requested, matched, arriving, in progress, done. I'll spend most of my time on those.\"\n\nYou've told the interviewer where the depth will be."
+          },
+          {
+            "title": "Give the outline, then go deep on one thing",
+            "body": "\"Server state in a query cache, ride state as a state machine driven by server events, a socket for location with a polling fallback.\"\n\nThen pick the ride state machine and work it through failures: app killed mid-ride, socket drops, two devices signed in."
+          },
+          {
+            "title": "Say a trade-off without being asked",
+            "body": "\"I'd send location every few seconds, not continuously: less battery and data, at the cost of a slightly jumpy map, which I'd smooth on the client.\"\n\nNow run your real mock with the same five moves, on a timer."
+          }
+        ]
+      }
     }
   }
 }

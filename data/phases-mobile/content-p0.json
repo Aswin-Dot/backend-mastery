@@ -513,7 +513,32 @@
           "label": "React Native — New Architecture overview",
           "url": "https://reactnative.dev/architecture/overview"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Reciting versus reasoning: one sample answer",
+        "steps": [
+          {
+            "title": "Take a question that is not on the checkpoint",
+            "body": "\"Why can a `FlatList` stutter while an animation on the same screen stays smooth?\""
+          },
+          {
+            "title": "Hear the recited answer",
+            "body": "\"FlatList virtualises rows and renders on the JS thread, and animations can use the native driver.\"\n\nEvery word is true. It's a list of facts. Ask \"so why the stutter?\" and there's nothing behind it."
+          },
+          {
+            "title": "Hear the reasoned answer",
+            "body": "\"Scrolling brings new rows into view, and creating them is JavaScript work. If rendering a batch of rows takes longer than a frame, the JS thread falls behind and blank areas or dropped frames show up. The animation was handed to the UI thread when it started, so it doesn't wait for JavaScript. Same screen, two different threads, and only one of them is busy.\"\n\nIt starts from the symptom, follows the work to a thread, and ends at the cause."
+          },
+          {
+            "title": "Notice the pattern",
+            "body": "Symptom → which work is happening → on which thread → why that produces what the user sees. Use that order for all four checkpoint questions."
+          },
+          {
+            "title": "Mark your own recording",
+            "body": "When you listen back, put a mark wherever you named a concept without connecting it to the next one. Those marks are your re-read list. Everything else you already own."
+          }
+        ]
+      }
     }
   }
 }

@@ -125,6 +125,14 @@
             "`const text = useDraftStore((s) => s.drafts[conversationId] ?? '');` and `onChangeText={(t) => setDraft(conversationId, t)}`; in `send`: `onSend(text); clearDraft(conversationId);`."
           ]
         }
+      ],
+      "videos": [
+        {
+          "title": "Zustand - Complete Tutorial for Beginners in React Native",
+          "by": "Pradip Debnath",
+          "url": "https://www.youtube.com/watch?v=U2Hg-MAAz_M",
+          "why": "A short tour of a Zustand store in a React Native app. As you watch, ask of each piece of state: is this owned by the device, or is it a copy of something on a server?"
+        }
       ]
     },
     "m1-2": {
@@ -628,7 +636,32 @@
           "label": "TanStack Query — Offline mutations (network mode)",
           "url": "https://tanstack.com/query/latest/docs/framework/react/guides/network-mode"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Walk one record through its life, out loud",
+        "steps": [
+          {
+            "title": "Use a different record from the checkpoint",
+            "body": "A user ticks an item on a shared shopping list while in a lift. Practise the method on this, then answer the checkpoint questions the same way."
+          },
+          {
+            "title": "Create",
+            "body": "\"The app writes the tick to its local database and adds an entry to the outbox in the same transaction, so there's never a tick without a pending send. The screen updates from the local database, so the user sees it at once.\"\n\nOne sentence for what happens, one for why."
+          },
+          {
+            "title": "Send, and name what can go wrong",
+            "body": "\"When there's signal the outbox sends it with an idempotency key. If the response is lost, the retry carries the same key and the server ignores the duplicate. If the app is killed mid-send, the entry is still in the outbox on next launch.\"\n\nAt each step, say the failure before the interviewer asks."
+          },
+          {
+            "title": "Conflict and rejection",
+            "body": "\"If someone else deleted that item meanwhile, the server rejects my tick. That's a permanent failure, so I don't retry: I remove the item locally and tell the user. Retrying forever is for network errors only.\""
+          },
+          {
+            "title": "Close with what you would measure",
+            "body": "\"I'd track how many entries sit in the outbox and how old the oldest is. A growing number means sync is broken for someone.\"\n\nFour steps, a failure at each, and a metric. That is a complete answer in under three minutes."
+          }
+        ]
+      }
     }
   }
 }

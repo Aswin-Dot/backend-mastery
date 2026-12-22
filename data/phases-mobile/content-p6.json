@@ -221,7 +221,15 @@
           }
         ],
         "intro": "The scores are illustrative."
-      }
+      },
+      "videos": [
+        {
+          "title": "How to evaluate an LLM application",
+          "by": "Evidently AI",
+          "url": "https://www.youtube.com/watch?v=RIGU1hy3UR8",
+          "why": "The general idea of automated evals, including comparing prompts and checking for regressions."
+        }
+      ]
     }
   }
 }

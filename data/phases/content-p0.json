@@ -699,6 +699,14 @@
             "`const id = req.header('x-request-id') ?? randomUUID(); req.log = logger.child({ requestId: id }); res.setHeader('x-request-id', id); next();` (the reference also rejects ids that don't match a safe pattern)."
           ]
         }
+      ],
+      "videos": [
+        {
+          "title": "An Intro to Zod with Steve Kinney",
+          "by": "MasterDotDev",
+          "url": "https://www.youtube.com/watch?v=GOsFM_kIU78",
+          "why": "Why a TypeScript type is not enough for data that arrives at run time, and how a schema fills the gap."
+        }
       ]
     },
     "m0-7": {
@@ -906,7 +914,28 @@
           "label": "Zod — official docs",
           "url": "https://zod.dev"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Four TypeScript habits on one small function",
+        "steps": [
+          {
+            "title": "Catch as unknown, then narrow",
+            "body": "```ts\nclass NotFoundError extends Error {}\n\ntry {\n  await loadInvoice(id);\n} catch (err) {\n  if (err instanceof NotFoundError) return { ok: false, reason: 'not_found' };\n  throw err;\n}\n```\n\nIn a `catch`, `err` can be anything: an Error, a string, `undefined`. Treat it as `unknown`, check what it is, handle the cases you recognise, and re-throw the rest. Swallowing an error you didn't recognise hides real bugs."
+          },
+          {
+            "title": "Return a result the caller must check",
+            "body": "```ts\ntype Ok = { ok: true; invoice: Invoice };\ntype Fail = { ok: false; reason: 'not_found' | 'forbidden' };\n\nfunction show(result: Ok | Fail) {\n  if (!result.ok) return result.reason;\n  return result.invoice.total;\n}\n```\n\nBecause `ok` is `true` in one shape and `false` in the other, TypeScript knows which fields exist after the `if`. Remove the check and `result.invoice` is a compile error. The failure case can't be forgotten."
+          },
+          {
+            "title": "Derive the type from the list",
+            "body": "```ts\nconst STATUSES = ['draft', 'sent', 'paid'] as const;\ntype Status = (typeof STATUSES)[number];\n```\n\n`Status` is now exactly `'draft' | 'sent' | 'paid'`. Add a value to the array and the type follows. One list serves both the runtime check and the compiler."
+          },
+          {
+            "title": "Keep types through a helper",
+            "body": "A helper that returns the first item of any array should give back the same type it was given: a list of invoices in, an invoice out. That is what a generic parameter does. If the helper is typed with `any`, everything after the call loses its checking.\n\nHover over the result at the call site. If it says `any`, the helper is leaking."
+          }
+        ]
+      }
     }
   }
 }

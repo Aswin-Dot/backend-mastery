@@ -846,7 +846,32 @@
           "label": "Supabase local development",
           "url": "https://supabase.com/docs/guides/local-development"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Learn one trap the slow way",
+        "steps": [
+          {
+            "title": "Build the naive version on purpose",
+            "body": "Take one idea you've only read about, say rate limiting, and write the simplest thing that seems to work: a counter in memory, reset every minute."
+          },
+          {
+            "title": "Make it fail with your own hands",
+            "body": "Start two copies of the server and send requests to both. Each has its own counter, so the limit is doubled. Restart one and its count is gone.\n\nYou've now seen the failure, not been told about it."
+          },
+          {
+            "title": "Write down the signal",
+            "body": "One paragraph: what would I have noticed in production? \"Limits looked higher than configured after we scaled to two instances.\" That sentence is what lets you recognise the problem later in a codebase you didn't write."
+          },
+          {
+            "title": "Fix it, then read the real implementation",
+            "body": "Move the counter to a shared store and repeat the test. Only now open the production version of the same thing. You'll read it as a set of answers to problems you've had, which is why the long road works."
+          },
+          {
+            "title": "Say it out loud to someone",
+            "body": "Explain the trap and the fix to another person without notes. Self-assessment is generous; a listener who asks \"why?\" finds the gap in a minute."
+          }
+        ]
+      }
     }
   }
 }

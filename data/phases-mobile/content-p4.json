@@ -393,7 +393,15 @@
             "body": "Ask for a small change and tell it to use `#ff0000`. See which layer stops it: the rule, the hook, or the reviewer. If none does, the setup doesn't work yet, and you found out on a toy change.\n\nThen record what this bought you on a real task: time spent, violations caught, what you still had to fix by hand. Those numbers are what make this a lead-level story."
           }
         ]
-      }
+      },
+      "videos": [
+        {
+          "title": "Claude Code Hooks & Subagents Explained",
+          "by": "DevOps Hint",
+          "url": "https://www.youtube.com/watch?v=NoYNiYIiO0A",
+          "why": "What hooks and subagents are and how they fit together. Claude Code changes quickly, so check details against the current docs."
+        }
+      ]
     }
   }
 }

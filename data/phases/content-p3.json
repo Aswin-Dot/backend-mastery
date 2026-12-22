@@ -350,7 +350,15 @@
             "body": "A map in one server's memory works for one server. With two instances behind a load balancer, each sees half of a user's sockets and half of their requests. Presence and rate-limit counters then need a shared store such as Redis."
           }
         ]
-      }
+      },
+      "videos": [
+        {
+          "title": "Five Rate Limiting Algorithms ~ Key Concepts in System Design",
+          "by": "Hello Byte",
+          "url": "https://www.youtube.com/watch?v=mQCJJqUfn9Y",
+          "why": "Token bucket next to the four other common algorithms, so you can see what each one allows and blocks."
+        }
+      ]
     },
     "m3-4": {
       "content": "## The problem\n\n`POST /files/upload` takes eight seconds. You know exactly why: it accepts the bytes, uploads them to storage, resizes the image to three sizes with sharp, writes an activity-log row, recomputes the user's storage total, and *then* returns 201. The mobile client has a ten-second timeout, the user is on hotel Wi-Fi, and the request dies at 99%. They tap upload again. Now there are two files, two thumbnails, and a ticket that says \"it uploaded twice.\"\n\nThe resize was never the user's problem. Nobody is waiting to look at a thumbnail — they're waiting to see their file appear in the list. You spent eight seconds of *their* attention on work that could have happened after they walked away.\n\n## The idea\n\nEverything inside a request handler is work the user pays for in latency. Three kinds don't belong there:\n\n- **Slow work** — image resizing, PDF text extraction, video transcoding, a fifty-thousand-row export.\n- **Unreliable work** — anything that calls someone else's API. Push notifications, email, a payment provider. When they're down, your endpoint should not be down.\n- **Non-critical work** — activity logs, analytics, cache warming, recomputing an aggregate. Valuable, but not what the user asked for.\n\nA queue is the ticket rail in a restaurant kitchen. The waiter (your route handler) writes a ticket, clips it to the rail, and is back on the floor in a second. The cooks (workers) pull tickets off at their own pace. The rail is the durable part: if a cook walks out mid-shift, the tickets are still hanging there.\n\nRedis is the rail. BullMQ is the clipboard and the rules — job records, attempt counts, delays, which queue a ticket belongs to. And here's the part that trips up everyone arriving from app code: **the worker is a separate process.** Not a callback. Not a function you `await`. A second `node` process, started with its own command, that connects to the same Redis and pulls tickets. Your API process never executes a job.\n\n## In practice\n\nProducer side. Define the queue once, with its retry policy:\n\n```ts\nexport const thumbnailQueue = new Queue(\"thumbnail\", {\n  connection: redis,\n  defaultJobOptions: {\n    attempts: 3,\n    backoff: { type: \"exponential\", delay: 5000 }, // 5s, 25s, 125s\n    removeOnComplete: { count: 100 },\n    removeOnFail: { count: 500 },\n  },\n});\n```\n\nThen, in the route, after the file is safely stored:\n\n```ts\nawait thumbnailQueue.add(\"generate\", {\n  fileId: file.id,\n  storagePath: file.storage_path,\n  mimeType: file.mime_type,\n});\n\nres.status(201).json(file); // ~200ms, not 8s\n```\n\n`add()` writes a small JSON record to Redis and returns. Pass ids, never payloads — a 40 MB image inside a job is a 40 MB write to Redis and a 40 MB read on every retry.\n\nConsumer side, in a file the API never imports:\n\n```ts\n// src/jobs/worker.ts — its own entrypoint\nconst thumbnailWorker = new Worker(\"thumbnail\", handleThumbnail, {\n  connection: redis,\n  concurrency: 2, // resizing is CPU-bound\n});\n\nthumbnailWorker.on(\"failed\", (job, err) => {\n  logger.error(\n    { jobId: job?.id, attempts: job?.attemptsMade, err },\n    \"thumbnail job failed\",\n  );\n});\n```\n\nThe job payload is external input, exactly like a request body — it was written by a different process, possibly running an older deploy:\n\n```ts\nasync function handleThumbnail(job) {\n  const data = thumbnailJobSchema.parse(job.data);\n\n  const original = await downloadFromStorage(data.storagePath);\n  const thumb = await sharp(original)\n    .resize(300, 300, { fit: \"inside\", withoutEnlargement: true })\n    .jpeg({ quality: 80 })\n    .toBuffer();\n\n  const thumbPath = thumbPathFor(data.storagePath);\n  await uploadToStorage(thumbPath, thumb, { upsert: true });\n  await recordThumbnail(data.fileId, thumbPath);\n}\n```\n\nTwo processes means two commands, and that's the whole shape of the deployment:\n\n```json\n{\n  \"scripts\": {\n    \"dev:api\": \"tsx watch src/server.ts\",\n    \"dev:worker\": \"tsx watch src/jobs/worker.ts\"\n  }\n}\n```\n\n**Retries mean handlers run more than once.** `attempts: 3`, plus the case where a worker dies after doing the work but before acking it, gives you at-least-once delivery. Not exactly-once. That's harmless for the thumbnail above: it writes the same path and sets the same metadata, so running it five times produces one thumbnail. It is not harmless for \"send the welcome email,\" which is why idempotency is the handler's job and never the queue's:\n\n```ts\n// A unique constraint is the cheapest idempotency you will ever write.\nconst claimed = await claimNotification(job.data.userId, \"welcome_email\");\nif (!claimed) return; // someone already sent it — succeed, do nothing\nawait sendEmail(job.data.userId);\n```\n\nExponential backoff exists because the common failure is temporary: storage was briefly overloaded, the push provider throttled you. Retrying instantly piles load onto the thing already struggling; 5s, 25s, 125s gives it room. After the final attempt the job lands in the failed set — your dead-letter queue — where it waits with its error and stack trace until you look. `removeOnFail: { count: 500 }` is what makes \"until you look\" affordable.\n\n## In your world\n\n`file-vault-api` has three queues in `src/jobs/queues.ts` and their handlers in `src/jobs/workers.ts` — thumbnails, activity log, storage-usage refresh. There, `server.ts` imports the workers, which is the dev-convenience shape: one process doing both jobs. Split it properly — a `src/jobs/worker.ts` entrypoint, a `dev:worker` script, and a `server.ts` that imports nothing from `jobs/workers`. Then run the API with the worker stopped and pay attention to what your API *doesn't* tell you.\n\nYour work backend is the same idea with a different library: pg-boss, with the queue in Postgres rather than Redis, and two separate boss instances for two classes of work. When you reach that codebase, the failure you're about to create by hand is the one that actually bites there — a job enqueued in the wrong place runs on nobody's worker and reports no error at all.\n\n## Why it's this way\n\nSlow work leaves the request path so the user isn't waiting on it, and so it survives if the request fails. A queue makes that work durable: it's written down before it's done, so a crash doesn't lose it. Workers run as separate processes so they can scale and fail independently of the API. Everything about queues (retries, backoff, dead letters, idempotent handlers) follows from one fact: a job can always run more than once.\n\n## What the agent gets wrong\n\n- **\"Background\" work that isn't.** `doSlowThing()` called without `await` inside the request, so it dies with the process and errors vanish.\n- **Non-idempotent handlers.** Jobs that send an email or charge a card twice if retried.\n- **No retry policy or dead-letter handling.**\n- **Workers started inside the API process**, so they compete for the same event loop.\n\n## Watch out\n\n- **`await queue.add()` can fail.** If Redis is unreachable, so is your enqueue. Decide deliberately whether that should fail the request (thumbnail: no, log and move on) or not (a payment capture: yes, and don't return 201).\n- **Payloads must be small and JSON-serializable.** Ids and paths. Not buffers, not class instances, not a `Date` you expect to arrive back as a `Date`.\n- **Handlers have privileged credentials and no request context.** There is no logged-in user inside a job. Every authorization decision must be re-derived from the payload, and the payload must be validated.\n- **Concurrency is a CPU budget.** `concurrency: 20` on a sharp worker will use every core and make the box unresponsive. Two to four for image work; much higher for I/O-bound jobs.\n- **Nothing above tells you a queue is backing up.** Queue depth is a number you have to go and fetch on purpose. That's the trap below, and it's the whole reason the trap exists.",
@@ -460,7 +468,7 @@
           },
           {
             "title": "Enqueue instead of doing",
-            "body": "```ts\nconst emailQueue = new Queue('emails', { connection });\n\nawait emailQueue.add('welcome', { userId }, {\n  attempts: 3,\n  backoff: { type: 'exponential', delay: 1000 },\n});\nres.status(201).json({ id: userId });\n```\n\nThe request now writes a small job to Redis and returns in milliseconds. Put ids in the job, not whole objects: by the time it runs, the data may have changed."
+            "body": "```ts\nconst emailQueue = new Queue('emails', { connection });\n\nawait emailQueue.add('welcome', { userId }, {\n  attempts: 3,\n  backoff: { type: 'exponential', delay: 1000 },\n});\nres.status(201).json({ id: userId });\n```\n\nThe request now writes a small job to Redis and returns in milliseconds. `connection` is your Redis client or its options; recent BullMQ versions need the `ioredis` package installed next to it. Put ids in the job, not whole objects: by the time it runs, the data may have changed."
           },
           {
             "title": "Process it somewhere else",
@@ -468,7 +476,7 @@
           },
           {
             "title": "Let it fail and watch the retries",
-            "body": "Make the handler throw. With the options above, the job is retried after about 1 second, then about 2, and after the third failure it moves to the failed set, where you can inspect it.\n\nRetries mean a job can run more than once, so the handler must be safe to repeat: check \"already sent?\" before sending."
+            "body": "Make the handler throw. With the options above, the configured waits are 1 second, then 2, and after the third failure the job moves to the failed set, where you can inspect it. Treat the waits as minimums: in a test run with BullMQ 6 the first retry arrived about 2 seconds later, not 1.\n\nRetries mean a job can run more than once, so the handler must be safe to repeat: check \"already sent?\" before sending."
           },
           {
             "title": "Stop both processes cleanly",
@@ -767,7 +775,28 @@
           "label": "Supabase: Database functions",
           "url": "https://supabase.com/docs/guides/database/functions"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "One query for an inbox screen",
+        "steps": [
+          {
+            "title": "Count what the simple version costs",
+            "body": "An email-style inbox: list threads, each with its latest message. The obvious code fetches the threads, then loops and fetches the latest message for each.\n\nTen threads is eleven queries. The first screen every user sees is the slowest one."
+          },
+          {
+            "title": "Ask for \"the latest one per row\" in SQL",
+            "body": "```sql\nSELECT t.id, t.subject, m.body, m.created_at\nFROM threads t\nLEFT JOIN LATERAL (\n  SELECT body, created_at\n  FROM messages\n  WHERE thread_id = t.id\n  ORDER BY created_at DESC\n  LIMIT 1\n) m ON true\nWHERE t.owner_id = $1\nORDER BY m.created_at DESC NULLS LAST;\n```\n\n`LATERAL` lets the inner query use `t.id` from the row outside it, so it runs once per thread inside a single statement. `LEFT JOIN … ON true` keeps threads that have no messages yet."
+          },
+          {
+            "title": "Mark as read without a race",
+            "body": "```sql\nINSERT INTO thread_reads (user_id, thread_id, last_read_at)\nVALUES ($1, $2, now())\nON CONFLICT (user_id, thread_id)\nDO UPDATE SET last_read_at = EXCLUDED.last_read_at;\n```\n\n\"Insert, or update if it exists\" in one statement. Checking first and then inserting lets two quick taps both see \"no row\" and one of them fail with a duplicate-key error."
+          },
+          {
+            "title": "Give it the index it needs",
+            "body": "```sql\nCREATE INDEX messages_thread_created_idx ON messages (thread_id, created_at DESC);\n```\n\nNow \"latest message in this thread\" reads one index entry instead of sorting the thread's messages."
+          }
+        ]
+      }
     },
     "sq-4": {
       "content": "## The problem\n\nSharing is where file apps leak. A user shares a folder with a colleague, who can then open every file inside it — including the one moved in yesterday. Now express that as code. Who can read this file: the owner, anyone it was shared with directly, anyone given an ancestor folder, and nobody whose share expired at midnight. Get one branch wrong and it isn't a bug, it's a disclosure.\n\n## The idea\n\nTwo ideas carry the whole feature.\n\n**Permissions form a hierarchy, not a set.** `admin > edit > view`. You don't check \"does this user have exactly `view`\" — you check \"does this user hold *any* level that grants `view`.\" Written as a lookup table instead of a chain of `if`s, that's four lines and no room for a missed case.\n\n**A share points at exactly one thing.** A file, or a folder, never both, never neither. Two nullable columns plus a `CHECK` constraint expresses that in the one place that can't be bypassed: the database. Zod's `.refine()` mirrors the same rule at the API edge so the user gets a 400 instead of a 500, but Zod cannot protect you from a migration, a script, or your own future service code.\n\n## In practice\n\nThe hierarchy, and the ordering of the access check:\n\n```ts\nconst grants: Record<string, string[]> = {\n  view: [\"view\", \"edit\", \"admin\"],\n  edit: [\"edit\", \"admin\"],\n  admin: [\"admin\"],\n};\n```\n\nOwner first, because the common case should cost zero extra queries; then shares; then expiry. And a share row that has passed `expires_at` is not deleted — it's filtered on read, so revocation and history both work.\n\nThe constraint that makes the polymorphic column pair honest:\n\n```sql\nCONSTRAINT share_target_check CHECK (\n  (file_id IS NOT NULL AND folder_id IS NULL) OR\n  (file_id IS NULL AND folder_id IS NOT NULL)\n)\n```\n\n## In your world\n\nWork through `file-vault-api/LEARNING.md` and finish the build: share routes with `.refine()` cross-field validation, the permission hierarchy in `src/services/share.service.ts`, inherited folder permissions (walk the ancestor chain with the recursive CTE you already have — a share on `/Work` must cover `/Work/Reports/q3.pdf`), and `user_storage_usage` refreshed from the storage-quota job. Then run its verification checklist cold.\n\nWhat transfers is the check order and the constraint. Your work backend enforces access with row-level security instead of a service function, but the reasoning is identical: put the rule where it cannot be forgotten, and make the cheapest check the first one.\n\n## Why it's this way\n\nA file vault is permissions-heavy, and permission models are where the hardest bugs hide, because every missing check is invisible until someone else's data shows up. CHECK constraints on polymorphic associations exist because a plain `target_type`/`target_id` pair has no foreign-key protection at all. Storage-usage views show how the database can answer accounting questions without a separate pipeline.\n\n## What the agent gets wrong\n\n- **Permission checks on read but not on share, move or delete.**\n- **Inherited permissions computed incorrectly** for nested folders.\n- **Polymorphic references with no integrity**, leaving orphaned rows.\n- **Usage totals counted in app code** that drift from reality.\n\n## Watch out\n\n- **Inherited permissions need the ancestor chain, not the immediate parent.** A share on a grandparent folder still grants access, so the check has to walk upward — or you precompute the chain.\n- **Expiry must be applied on every read path.** One list endpoint that forgets `expires_at` is a revoked share that still works.\n- **`CHECK` is validated on write, not retroactively.** Adding it to a table that already holds bad rows fails the migration, which is good news you'd rather get in dev.",
@@ -829,7 +858,28 @@
           "label": "Supabase Storage",
           "url": "https://supabase.com/docs/guides/storage"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Who may open this document?",
+        "steps": [
+          {
+            "title": "Rank the permissions",
+            "body": "```ts\nconst LEVEL = { view: 1, comment: 2, edit: 3 };\nconst allows = (granted, needed) => LEVEL[granted] >= LEVEL[needed];\n```\n\nSomeone with `edit` can also comment and view. Comparing numbers gives you that for free. Checking `granted === needed` would lock editors out of viewing."
+          },
+          {
+            "title": "Check in a fixed order",
+            "body": "1. Is the caller the owner? Yes: allowed.\n2. Is there a share for this document, to this user, at a high enough level?\n3. Has that share expired?\n\nPut this in one function that every route uses. Access rules copied into several handlers drift apart, and the one that drifted is the leak."
+          },
+          {
+            "title": "Let the database reject impossible shares",
+            "body": "```sql\nALTER TABLE shares ADD CONSTRAINT share_target_check\nCHECK ((document_id IS NOT NULL)::int + (folder_id IS NOT NULL)::int = 1);\n```\n\nA share points at a document or a folder, never both and never neither. Validate the same rule in the API so callers get a clear 400, and keep the constraint for everything that bypasses the API."
+          },
+          {
+            "title": "Inherit from folders",
+            "body": "A share on a folder covers everything inside it, however deep. To check a document, walk up its folder chain (the recursive query from the Postgres power tools lesson) and look for a share on any ancestor.\n\nTest the case that goes wrong in practice: a document moved into a shared folder yesterday, and a share on a grandparent that expired at midnight."
+          }
+        ]
+      }
     }
   }
 }

@@ -514,7 +514,32 @@
           "label": "roadmap.sh: PostgreSQL DBA",
           "url": "https://roadmap.sh/postgresql-dba"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Fix a contacts table, one regret at a time",
+        "steps": [
+          {
+            "title": "Start with the table someone typed in a hurry",
+            "body": "```sql\nCREATE TABLE contacts (\n  id      serial PRIMARY KEY,\n  name    text,\n  phones  text,              -- '98450…, 080…'\n  company text,\n  company_city text\n);\n```\n\nIt works on day one. Each column hides a problem you'll meet later."
+          },
+          {
+            "title": "A list in a column becomes a table",
+            "body": "\"Find the contact with this phone number\" needs `LIKE '%98450%'`, which also matches longer numbers and can't use a normal index.\n\n```sql\nCREATE TABLE contact_phones (\n  contact_id int REFERENCES contacts(id) ON DELETE CASCADE,\n  phone      text NOT NULL,\n  is_primary boolean NOT NULL DEFAULT false,\n  PRIMARY KEY (contact_id, phone)\n);\n```\n\nOne phone per row. Exact lookups, and no duplicates per contact."
+          },
+          {
+            "title": "A repeated fact gets its own table",
+            "body": "`company_city` is a fact about the company, stored once per contact. When the company moves you must update every row, and you'll miss one.\n\nMove companies to their own table and keep `company_id` on the contact. The city now lives in exactly one place."
+          },
+          {
+            "title": "\"Only one default\" is a rule the database can hold",
+            "body": "```sql\nCREATE UNIQUE INDEX one_primary_phone ON contact_phones (contact_id) WHERE is_primary;\n```\n\nA partial unique index: at most one row per contact where `is_primary` is true. Without it, two requests at the same moment can both set a primary and your code can't tell which is right."
+          },
+          {
+            "title": "Know when to stop",
+            "body": "Splitting has a cost: every read now needs a join. A value that is only ever read with its parent and never queried by itself (a settings blob, a display label) can stay where it is. Normalise facts that change or that you search by."
+          }
+        ]
+      }
     }
   }
 }

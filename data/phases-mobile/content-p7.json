@@ -109,7 +109,33 @@
           "label": "roadmap.sh — Engineering manager",
           "url": "https://roadmap.sh/engineering-manager"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Turn one vague goal into a plan line",
+        "steps": [
+          {
+            "title": "Start with the sentence everyone writes",
+            "body": "\"Get better at system design.\"\n\nThere's no way to know in three months whether this happened."
+          },
+          {
+            "title": "Say what you would be able to show",
+            "body": "\"Run a 40-minute mobile system design mock, cold, and have a senior engineer rate it as a hire.\"\n\nNow it has an observer and a pass mark."
+          },
+          {
+            "title": "Add a date and the steps before it",
+            "body": "\"By the end of March: two recorded mocks a month, one reviewed by someone more senior, starting in January.\"\n\nThe plan line is now something you either did or didn't do."
+          },
+          {
+            "title": "Name the proof it produces",
+            "body": "What will exist afterwards that someone else can see? A write-up of one design, a talk to your team, a recording you'd be willing to share. Goals that leave no trace are hard to bring to a manager or a recruiter."
+          },
+          {
+            "title": "Do the same for each quarter",
+            "body": "Three or four lines per quarter, each with an observer, a date and a visible result. Fewer, sharper lines beat a long list. Then name the person you'll show the plan to, and when: a plan nobody else has seen is easy to drop."
+          }
+        ],
+        "intro": "An example of sharpening one line. The plan itself has to be yours."
+      }
     }
   }
 }
