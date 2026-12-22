@@ -89,6 +89,14 @@
           "label": "npm Docs — Creating and publishing a package",
           "url": "https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages"
         }
+      ],
+      "videos": [
+        {
+          "title": "Learn React Native iOS Turbo Modules by Building a Photo Picker with Swift",
+          "by": "Rami Elwan",
+          "url": "https://www.youtube.com/watch?v=k2O62KdKrSQ",
+          "why": "A complete iOS Turbo Module in Swift (a photo picker), close to what you'll publish."
+        }
       ]
     },
     "m6-3": {

@@ -78,7 +78,54 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m1-1"
-      }
+      },
+      "walkthrough": {
+        "title": "A theme setting that survives restarts",
+        "steps": [
+          {
+            "title": "Classify the state first",
+            "body": "The feature: a light/dark toggle in Settings that the whole app obeys, and that's remembered next launch.\n\nWho owns it? The device. Who reads it? Every screen. So it's **global client state**, persisted. It isn't server state (no API owns it) and it isn't local (more than one screen reads it). Deciding this before writing code is the lesson."
+          },
+          {
+            "title": "Create a small store",
+            "body": "```ts\nimport { create } from 'zustand';\n\nexport const useThemeStore = create((set) => ({\n  theme: 'light',\n  setTheme: (theme) => set({ theme }),\n}));\n```\n\nOne store, one job. Any component can read it with `useThemeStore((s) => s.theme)`, and only components that select `theme` re-render when it changes."
+          },
+          {
+            "title": "Persist it to MMKV",
+            "body": "```ts\nimport { createJSONStorage, persist } from 'zustand/middleware';\n\nexport const useThemeStore = create(\n  persist(\n    (set) => ({ theme: 'light', setTheme: (theme) => set({ theme }) }),\n    { name: 'theme', storage: createJSONStorage(() => zustandStorage) },\n  ),\n);\n```\n\n`persist` saves the state under the key `theme` on every change and reads it back at startup. `zustandStorage` is a three-method adapter (`getItem`, `setItem`, `removeItem`) in front of MMKV. Because MMKV is synchronous, the saved theme is there before the first render, with no flash of the wrong theme."
+          },
+          {
+            "title": "Use a selector in the component",
+            "body": "```ts\nfunction ThemeToggle() {\n  const theme = useThemeStore((s) => s.theme);\n  const setTheme = useThemeStore((s) => s.setTheme);\n  return Switch({ value: theme === 'dark', onValueChange: (on) => setTheme(on ? 'dark' : 'light') });\n}\n```\n\nKill the app and reopen: the choice is still there. Your lab is the same pattern with one twist: drafts are keyed by conversation, so the store holds an object of drafts and the selector picks one."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`zustandStorage`",
+          "levels": [
+            "Zustand wants three functions. MMKV has matching ones with slightly different names and return values.",
+            "`getItem` must return a string or `null` (MMKV returns `undefined` for a missing key). `removeItem` maps to MMKV's `remove`.",
+            "`getItem: (key) => storage.getString(key) ?? null`, `setItem: (key, value) => storage.set(key, value)`, `removeItem: (key) => { storage.remove(key); }`."
+          ]
+        },
+        {
+          "todo": "The draft store",
+          "levels": [
+            "State is `drafts`, an object from conversation id to text. Never mutate it: build a new object on each change.",
+            "`setDraft` copies `state.drafts`, then either sets the key or deletes it when the text is only whitespace. Wrap the store in `persist` with `name: 'drafts'`.",
+            "`setDraft: (id, text) => set((state) => { const drafts = { ...state.drafts }; if (text.trim() === '') delete drafts[id]; else drafts[id] = text; return { drafts }; })`. Add `partialize: (state) => ({ drafts: state.drafts })` so only data is saved."
+          ]
+        },
+        {
+          "todo": "`Composer`",
+          "levels": [
+            "Replace the local `useState` with reads and writes to the store. The input's value must come from the store.",
+            "Select only this conversation's draft, so typing in one chat doesn't re-render another. On send, call `onSend` then clear the draft.",
+            "`const text = useDraftStore((s) => s.drafts[conversationId] ?? '');` and `onChangeText={(t) => setDraft(conversationId, t)}`; in `send`: `onSend(text); clearDraft(conversationId);`."
+          ]
+        }
+      ]
     },
     "m1-2": {
       "content": "## The problem\n\nA product manager reports: \"I edited my profile name, went back to the feed, and my old name is still on my posts.\" You check: the profile screen updated its own copy, the feed has a different copy, and the header has a third. Three copies of the same server record, each refreshed on its own schedule. The fix someone proposes: dispatch a `PROFILE_UPDATED` action that every reducer listens for. It works, until the fourth copy appears.\n\n## The idea\n\nServer state is a **cache of data you don't own**. Treat it like one and the questions change. Instead of \"where do I store this?\", you ask: what's the key, how long is it fresh, when is it invalidated, and what happens while it refetches?\n\nA server-state library (TanStack Query, RTK Query, SWR, Apollo for GraphQL) answers those questions once, for every screen:\n\n- **One copy per key.** `['user', userId]` exists once in the cache. Every screen reading it reads the same entry, so one update fixes every screen.\n- **Staleness is explicit.** `staleTime` says how long data counts as fresh. After that, the next mount or focus refetches in the background while showing what's cached: stale-while-revalidate.\n- **Deduplication.** Five components mounting with the same key make one request, not five.\n- **Invalidation after writes.** A mutation says which keys it made stale (`invalidateQueries(['user', id])`), and everything showing them refetches.\n- **Lifecycle built in.** Loading, error, retry with backoff, refetch on reconnect and on app focus. The things you'd otherwise hand-write in every reducer.\n\nOn mobile, two settings matter more than on web: wire `focusManager` to `AppState` (so returning to the app refetches stale data), and `onlineManager` to NetInfo (so queries pause offline and resume on reconnect).\n\n## In practice\n\n```ts\n// Reading: every screen that needs this user uses the same key.\nconst userQuery = useQuery({\n  queryKey: ['user', userId],\n  queryFn: () => api.getUser(userId),\n  staleTime: 60_000, // fresh for a minute; after that, refetch in the background\n});\n\n// Writing: optimistic update, rollback on failure, then invalidate.\nconst rename = useMutation({\n  mutationFn: (name) => api.updateUser(userId, { name }),\n  onMutate: async (name) => {\n    await queryClient.cancelQueries({ queryKey: ['user', userId] });\n    const previous = queryClient.getQueryData(['user', userId]);\n    queryClient.setQueryData(['user', userId], (old) => ({ ...old, name }));\n    return { previous };\n  },\n  onError: (_err, _name, ctx) => queryClient.setQueryData(['user', userId], ctx.previous),\n  onSettled: () => queryClient.invalidateQueries({ queryKey: ['user', userId] }),\n});\n```\n\nThen the feed. If posts embed the author's name, invalidate `['feed']` too, or better, have posts carry `authorId` and render the name from the `['user', id]` cache, so there's still exactly one copy.\n\nFor persistence across launches (show yesterday's feed instantly on cold start), add a persister that writes the cache to MMKV or AsyncStorage. That gives you a fast first paint. It is not the same as offline-first writes, which is Day 9's build.\n\n## In your world\n\nThis is the module behind the most common bug class in growing RN apps: \"data doesn't update.\" When you're asked in an interview why you'd pick TanStack Query over putting API data in Redux, the answer isn't \"it's popular.\" It's: one copy per key, explicit staleness, dedup, invalidation after mutations, and mobile-aware refetch on focus and reconnect. Five problems the team stops solving by hand.\n\n## Why it's this way\n\nData from a server is a copy you don't control. Another device, an admin or a background job can change the original at any time, so every copy you hold is already going stale. Caches have well-known answers for this — keys, freshness windows, invalidation — and TanStack Query is those answers packaged for React.\n\nThe mobile parts exist because phones lose focus and network constantly. A web page doesn't get backgrounded for six hours; an app does, every day.\n\n## What the agent gets wrong\n\n- **Fetch in `useEffect` with `useState`.** Still the most common generated pattern, with no dedup, caching, cancellation or retry. Ask for a query hook.\n- **Missing key inputs.** Agents write `queryKey: ['posts']` while the fetch depends on `filter` and `page`. Check that every variable in `queryFn` is in the key.\n- **Optimistic updates without rollback.** `onMutate` sets the cache, `onError` is missing. Ask what the user sees when the request fails.\n- **Web-only setup.** Generated config skips `focusManager` and `onlineManager`, so refetch-on-focus and offline pausing silently don't work on mobile.\n\n## Watch out\n\n- **`staleTime: 0` everywhere** (the default) means refetching on every mount. Fine for some data, wasteful for profiles and config. Set it per query type on purpose.\n- **Keys that don't include every input.** If the query depends on `filter`, the key must contain `filter`, or two filters share one cache entry.\n- **Copying query data into a store \"to use it elsewhere.\"** That recreates the problem. Read it with the same key instead.\n- **Optimistic updates without rollback.** If you `setQueryData` in `onMutate`, you must restore it in `onError`, or a failed save shows success forever.",
@@ -157,7 +204,70 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m1-2"
-      }
+      },
+      "walkthrough": {
+        "title": "A to-do list on a server-state cache",
+        "steps": [
+          {
+            "title": "Fetch with a query, not an effect",
+            "body": "A different feature from the lab: a to-do list loaded from an API.\n\n```ts\nconst todoKeys = { list: (userId) => ['todos', userId] };\n\nfunction useTodos(userId) {\n  return useQuery({\n    queryKey: todoKeys.list(userId),\n    queryFn: () => api.getTodos(userId),\n    staleTime: 30_000,\n  });\n}\n```\n\nThe key names the cache entry. Two screens calling `useTodos(7)` share one request and one copy. `staleTime` says how long that copy counts as fresh."
+          },
+          {
+            "title": "See what you got for free",
+            "body": "`useTodos` returns `data`, `isLoading` and `error`, and it retries failed requests, dedupes concurrent ones, and refetches stale data when the app comes back to the foreground (once `focusManager` is wired to `AppState`).\n\nWith `useEffect` + `useState` you'd write each of those by hand, per screen. That's the argument for a cache, in one hook."
+          },
+          {
+            "title": "Add a mutation that updates the screen instantly",
+            "body": "```ts\nfunction useToggleTodo(userId) {\n  const qc = useQueryClient();\n  const key = todoKeys.list(userId);\n  return useMutation({\n    mutationFn: (todo) => api.updateTodo(todo.id, { done: !todo.done }),\n    onMutate: async (todo) => {\n      await qc.cancelQueries({ queryKey: key });\n      const previous = qc.getQueryData(key);\n      qc.setQueryData(key, (old) => old.map((t) => (t.id === todo.id ? { ...t, done: !t.done } : t)));\n      return { previous };\n    },\n  });\n}\n```\n\n`onMutate` runs before the request: cancel in-flight fetches (so an old response can't overwrite you), remember the old list, write the new one. The checkbox flips immediately."
+          },
+          {
+            "title": "Handle failure and re-sync",
+            "body": "```ts\n    onError: (_err, _todo, ctx) => qc.setQueryData(key, ctx.previous),\n    onSettled: () => qc.invalidateQueries({ queryKey: key }),\n```\n\nIf the request fails, put the old list back. Either way, `invalidateQueries` refetches so the screen ends up showing what the server really has. Those three callbacks (`onMutate`, `onError`, `onSettled`) are exactly what the lab's rename needs, on a single user instead of a list."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`userKeys.detail(id)` and `useUser(id)`",
+          "levels": [
+            "The key must be different for different users, and the test expects a specific shape.",
+            "Return `['user', id]`. Replace the `useEffect` hook with `useQuery`, passing that key, a `queryFn` and a `staleTime`.",
+            "`useQuery({ queryKey: userKeys.detail(id), queryFn: () => getUser(id), staleTime: 60_000 })`."
+          ]
+        },
+        {
+          "todo": "`useRenameUser(id)`",
+          "levels": [
+            "The cache should show the new name before the request finishes, and the old name again if it fails.",
+            "`onMutate`: cancel queries for the key, read the current user with `getQueryData`, write a copy with the new name with `setQueryData`, return `{ previous }`. `onError` restores it. `onSettled` invalidates.",
+            "`onMutate: async (name) => { await queryClient.cancelQueries({ queryKey: key }); const previous = queryClient.getQueryData(key); queryClient.setQueryData(key, (old) => (old ? { ...old, name } : old)); return { previous }; }`."
+          ]
+        },
+        {
+          "todo": "`wireReactQueryToApp`",
+          "levels": [
+            "TanStack Query has two managers that hold \"is the app focused\" and \"is the device online\". You feed them from React Native.",
+            "Subscribe to `appState` changes and call `focusManager.setFocused(state === 'active')`. Use `onlineManager.setEventListener` to subscribe to `netInfo`. Return a function that undoes both.",
+            "`const sub = appState.addEventListener('change', (s) => focusManager.setFocused(s === 'active')); onlineManager.setEventListener((setOnline) => netInfo.addEventListener((s) => setOnline(!!s.isConnected))); return () => { sub.remove(); onlineManager.setEventListener(() => undefined); };`"
+          ]
+        },
+        {
+          "todo": "`createQueryClient()`",
+          "levels": [
+            "It only needs to return a working `QueryClient`.",
+            "Set default options deliberately: a couple of retries for queries, none for mutations (a retried write needs an idempotency key first).",
+            "`return new QueryClient({ defaultOptions: { queries: { retry: 2 }, mutations: { retry: 0 } } });`"
+          ]
+        }
+      ],
+      "videos": [
+        {
+          "title": "TanStack React Query v5 - Full Guide",
+          "by": "Coding in Flow",
+          "url": "https://www.youtube.com/watch?v=_EuPZrr3faU",
+          "why": "A full TanStack Query v5 guide. The chapter \"Why you shouldn't fetch in useEffect\" (from 6:21) is this lesson's argument; mutations and optimistic updates come later in the video."
+        }
+      ]
     },
     "m1-3": {
       "content": "## The problem\n\nThe team needs local storage for a feature and someone picks a library from a blog post. Six months later, you're running relational queries over 20,000 rows by loading a JSON blob into memory and filtering in JavaScript, and cold start has grown by a second. Or the reverse: someone pulled in a full reactive database to store three settings. Neither choice was wrong on day one. Nobody asked what shape of data it was, how much, and how it would be queried.\n\n## The idea\n\nThree tools cover almost every case in React Native. They answer different questions.\n\n**MMKV — a fast key-value store.** Synchronous, memory-mapped, much faster than AsyncStorage. Use it for small things read often and at startup: settings, feature flags, the persisted query cache, auth metadata (not secrets), drafts. Not for querying: there's no \"find all X where Y.\"\n\n**SQLite (`expo-sqlite`, `op-sqlite`) — a relational database on the device.** Real tables, indexes, transactions, joins, and SQL you already know from the backend track. Use it when you have lots of records, need to filter, sort or page them, or need atomic multi-row writes. You write the schema, migrations and queries yourself (or with a thin ORM like Drizzle).\n\n**WatermelonDB — reactive SQLite with sync built in.** Built on SQLite, lazy-loads records, re-renders components when the rows they observe change, and ships a sync protocol (pull changes since timestamp, push local changes). Use it for offline-first apps with large datasets and a backend you can shape to its protocol. The cost is its model layer and sync contract.\n\nThe decision is three questions:\n\n1. **Shape**: is it key → value, or records with relationships?\n2. **Size and queries**: dozens of keys, or thousands of rows you filter and sort?\n3. **Sync**: do you need local changes pushed back with conflict handling?\n\n```\nSettings, flags, tokens' metadata, drafts      → MMKV\nThousands of rows, filtered/paged, read-mostly → SQLite\nOffline-first, editable, two-way sync          → WatermelonDB (or SQLite + your own sync engine)\n```\n\n## In practice\n\nPut real numbers on it. MMKV reads synchronously in microseconds, which is why it suits startup paths: theme and auth state are ready before the first render, with no loading flash. AsyncStorage is async and slower, so reading ten keys at launch costs real milliseconds.\n\nFor SQLite, the backend lessons transfer directly: create indexes for the columns you filter by, wrap multi-row writes in a transaction, and keep a `schema_version` to run migrations on upgrade.\n\n```sql\nCREATE TABLE IF NOT EXISTS jobs (\n  id TEXT PRIMARY KEY,            -- client-generated UUID (Day 9)\n  status TEXT NOT NULL,\n  site_id TEXT NOT NULL,\n  updated_at INTEGER NOT NULL,\n  dirty INTEGER NOT NULL DEFAULT 0 -- 1 = local change not yet synced\n);\nCREATE INDEX IF NOT EXISTS jobs_site_status ON jobs (site_id, status);\n```\n\nThe `dirty` flag is the seed of tomorrow's sync engine: local writes mark rows dirty, and the sync loop pushes dirty rows and clears the flag on success.\n\n## In your world\n\nWhen you defend a storage choice in a design review or interview, the strong answer names the shape, the size, the query pattern and the sync need, *then* the tool. \"MMKV for the session and flags because they're read synchronously at startup; SQLite for the message history because we page and search it; no Watermelon because our backend can't adopt its sync protocol\" is a lead-level answer. \"We use AsyncStorage\" is not.\n\n## Why it's this way\n\nPhones ship with SQLite, and has for twenty years: it is probably the most widely deployed database in the world, built for exactly this job — a single-user, embedded, transactional store. MMKV exists because AsyncStorage's asynchronous bridge round trips were too slow for startup-critical reads; WeChat built it on memory-mapped files for speed. WatermelonDB exists because rendering thousands of SQLite rows through JavaScript needed lazy loading and a sync protocol.\n\nEach tool is a response to a specific limit. Knowing the limit tells you when the tool fits.\n\n## What the agent gets wrong\n\n- **AsyncStorage by default.** It's the most common storage call in older training data. For startup reads, agents rarely suggest MMKV unless asked.\n- **JSON arrays as a database.** \"Save the list to storage\" becomes one key with the whole array, parsed in full on every read.\n- **SQL without indexes or transactions.** Generated SQLite code inserts rows one by one outside a transaction and filters on unindexed columns. Check the query plan on real data volumes.\n- **No migrations.** Agents write `CREATE TABLE` once and never a migration path, which breaks the first schema change after release.\n\n## Watch out\n\n- **JSON blobs as a database.** Serialising an array of 10,000 objects into one key means parsing all of it to read one record. Past a few hundred records, use SQLite.\n- **Secrets in MMKV or SQLite unencrypted.** Tokens go in Keychain/Keystore. MMKV supports encryption, but the key itself must come from secure storage.\n- **Migrations forgotten.** The first schema change after launch breaks every installed app if there's no version check. Write the migration runner before you need it.\n- **Unbounded growth.** A message cache that never evicts grows forever. Decide a retention rule (last N per conversation, or 30 days).",
@@ -236,7 +346,75 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m1-3"
-      }
+      },
+      "demo": "index",
+      "walkthrough": {
+        "title": "Making a messages query fast, and proving it",
+        "steps": [
+          {
+            "title": "Start with the slow query",
+            "body": "A different table from the lab: chat messages.\n\n```sql\nCREATE TABLE messages (id TEXT PRIMARY KEY, chat_id TEXT, body TEXT, sent_at INTEGER);\n\nSELECT * FROM messages WHERE chat_id = 'c1' ORDER BY sent_at DESC LIMIT 30;\n```\n\nIt works. With 50 messages it's instant. The question is what the database does at 200,000."
+          },
+          {
+            "title": "Ask the database how it runs it",
+            "body": "```sql\nEXPLAIN QUERY PLAN\nSELECT * FROM messages WHERE chat_id = 'c1' ORDER BY sent_at DESC LIMIT 30;\n```\n\nThe answer includes `SCAN messages` and `USE TEMP B-TREE FOR ORDER BY`. In plain words: read every row in the table, keep the ones for this chat, then sort them. The work grows with the size of the whole table, not with the 30 rows you asked for."
+          },
+          {
+            "title": "Add an index shaped like the query",
+            "body": "```sql\nCREATE INDEX messages_chat_time ON messages (chat_id, sent_at);\n```\n\nThe column order follows the query: first the column you filter with `=` (`chat_id`), then the column you sort by (`sent_at`). Run the plan again: `SEARCH messages USING INDEX messages_chat_time (chat_id=?)`, and the temp sort is gone. The database now jumps to this chat's messages, already in time order, and reads 30."
+          },
+          {
+            "title": "Page with a cursor, not OFFSET",
+            "body": "```sql\nSELECT * FROM messages\nWHERE chat_id = ? AND (sent_at, id) < (?, ?)\nORDER BY sent_at DESC, id DESC\nLIMIT 30;\n```\n\n`OFFSET 300` makes the database walk past 300 rows every time. A cursor says \"rows after the last one I saw\" and the index jumps straight there. The `id` is a tiebreaker for messages with the same timestamp. For this to use the index fully, add `id` to it: `(chat_id, sent_at, id)`."
+          },
+          {
+            "title": "Insert in one transaction",
+            "body": "```ts\nawait db.transaction(async (tx) => {\n  for (const m of messages) {\n    await tx.run('INSERT INTO messages (id, chat_id, body, sent_at) VALUES (?, ?, ?, ?)', [m.id, m.chatId, m.body, m.sentAt]);\n  }\n});\n```\n\nOutside a transaction, each insert is its own commit to disk. Inside one, 10,000 inserts share a single commit. Your lab's `jobs` table needs the same four moves: plan, index, cursor, transaction."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`migrate(db)`",
+          "levels": [
+            "You need to remember which migrations already ran. That's what the `schema_version` table is for.",
+            "Create `schema_version` if it doesn't exist, read `MAX(version)`, then run only migrations with a higher version, in order. Record each version in the same transaction as its SQL.",
+            "`const row = await db.get('SELECT MAX(version) AS version FROM schema_version'); let current = row?.version ?? 0;` then for each pending migration: `await db.transaction(async (tx) => { await tx.exec(m.up); await tx.run('INSERT INTO schema_version (version) VALUES (?)', [m.version]); });`. Return the final version."
+          ]
+        },
+        {
+          "todo": "The `jobs_site_status` index and version 2",
+          "levels": [
+            "The index columns should follow the list query: what does it filter with `=`, and what does it sort by?",
+            "Equality columns first (`site_id`, `status`), then the sort columns (`updated_at`, `id`). Version 2 is a new entry in the `migrations` array with one `ALTER TABLE`.",
+            "`CREATE INDEX jobs_site_status ON jobs (site_id, status, updated_at, id);` and `{ version: 2, up: 'ALTER TABLE jobs ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;' }`."
+          ]
+        },
+        {
+          "todo": "Cursor paging in `listJobs`",
+          "levels": [
+            "Replace OFFSET with a condition that says \"strictly after the last row I returned\".",
+            "SQLite can compare pairs: `(updated_at, id) < (?, ?)`. Order by both columns descending. For the first page, use a cursor bigger than any real row. Return `next: null` when the page came back short.",
+            "SQL: `WHERE site_id = ? AND status = ? AND (updated_at, id) < (?, ?) ORDER BY updated_at DESC, id DESC LIMIT ?`. Start cursor: `{ updatedAt: Number.MAX_SAFE_INTEGER, id: '' }`. `next` is the last row's `{ updatedAt, id }` only when `rows.length === limit`."
+          ]
+        },
+        {
+          "todo": "`insertJobs` in one transaction",
+          "levels": [
+            "The test counts calls to `db.transaction`. It expects exactly one.",
+            "Move the loop inside a single `db.transaction(async (tx) => { ... })` and use `tx.run`, not `db.run`.",
+            "`await db.transaction(async (tx) => { for (const j of jobs) await tx.run('INSERT INTO jobs (...) VALUES (?, ?, ?, ?, ?, ?)', [...]); });`"
+          ]
+        }
+      ],
+      "videos": [
+        {
+          "title": "How to build local-first Expo apps",
+          "by": "Supabase",
+          "url": "https://www.youtube.com/watch?v=68bM7TC9D1Q",
+          "why": "One way to build local-first on Expo with a sync library. Compare its trade-offs with the three stores in this lesson."
+        }
+      ]
     },
     "m1-4": {
       "content": "## The problem\n\nA field technician closes a job in a basement with no signal. The app shows a spinner, then \"Network error,\" and the work is lost. Or worse: the app retries on reconnect, the first request had actually succeeded, and now the job is closed twice and the customer gets two invoices. Offline support isn't \"cache the reads.\" It's making *writes* safe when the network is unreliable, which on mobile is always.\n\n## The idea\n\nAn offline-first write path has four parts. You'll build all four today.\n\n**1. Client-generated IDs.** The device creates the record's ID (a UUID) at the moment of creation. The record exists locally right away, other local records can reference it, and the server accepts that ID instead of minting its own. No temp-ID-to-real-ID remapping.\n\n**2. Optimistic local write.** The change goes into local storage first, marked pending, and the UI shows it immediately. The user never waits on the network to see their own action.\n\n**3. An outbox queue.** Every mutation is appended to a persisted queue: `{ id, type, payload, attempts, createdAt }`. A sync worker drains it in order when online: send, on success remove and mark the record synced, on failure retry with exponential backoff. It's triggered by reconnect, app foreground, and a timer.\n\n**4. Idempotency.** Every queued mutation carries an idempotency key (its own UUID). The server records keys it has processed and returns the original result for a repeat. This is what makes retry safe: \"did my request land before the connection died?\" stops mattering.\n\nThen the rule you must be able to defend out loud: **conflict resolution.** When two devices edit the same record offline, which wins? Last-write-wins by server timestamp is simple and loses data. Field-level merge (each field keeps its own latest change) loses less. Domain rules (a supervisor's status change beats a technician's) encode the business. Pick one per entity and say why.\n\n## In practice\n\nBuild it in `rn-lab` on SQLite (from Day 8) with a `notes` entity:\n\n```ts\n// 1 + 2: create locally with a client ID, mark dirty, show immediately\nasync function createNote(text) {\n  const id = randomUUID();\n  await db.runAsync(\n    'INSERT INTO notes (id, text, updated_at, dirty) VALUES (?, ?, ?, 1)',\n    [id, text, Date.now()]\n  );\n  // 3: enqueue in the same transaction in a real build\n  await enqueue({ id: randomUUID(), type: 'note.create', payload: { id, text } });\n  return id;\n}\n\n// 3 + 4: drain the outbox in order; the outbox entry id is the idempotency key\nasync function drain() {\n  for (const job of await outbox.peekAll()) {\n    try {\n      await api.post('/mutations', job.payload, { headers: { 'Idempotency-Key': job.id } });\n      await outbox.remove(job.id);\n      await markSynced(job.payload.id);\n    } catch (e) {\n      if (isPermanent(e)) { await outbox.moveToDeadLetter(job, e); continue; }\n      await outbox.bumpAttempts(job.id);\n      break; // keep order: stop and retry later with backoff\n    }\n  }\n}\n```\n\nTrigger `drain()` from NetInfo's reconnect event, from AppState becoming active, and after each enqueue while online. Show sync status in the UI: a small \"pending\" mark on unsynced items builds trust.\n\nFor the server side, a tiny Express route with an `idempotency_keys` table (from the backend track) is enough to test retry safety for real.\n\n## In your world\n\nThis is the core of the offline-first field-service case study in Phase 5. Building it once makes that interview answer concrete: you'll describe the outbox, the idempotency key and your conflict rule from code you wrote, not from a diagram you memorised. Push it to `rn-lab` with a short README. It's a strong portfolio piece for a lead role on its own.\n\n## Why it's this way\n\nEvery part of the outbox pattern answers one unreliable-network failure. Client IDs exist because the server may not be reachable to mint one. The queue exists because the app can be killed between \"tap\" and \"sent\". Idempotency keys exist because a timeout tells you nothing about whether the server applied the write. Payment companies like Stripe made idempotency keys standard because charging a card twice is the most expensive version of this bug.\n\nOffline-first is distributed systems on a phone: you're running two copies of the data that can't always talk.\n\n## What the agent gets wrong\n\n- **Happy-path sync.** Ask an agent for offline support and you usually get \"cache reads, retry on reconnect\" with no idempotency key, so retries can duplicate writes.\n- **Temp IDs swapped later.** Generated code often creates `temp-123` IDs and remaps them after the server responds, which breaks every reference made in between.\n- **Non-atomic enqueue.** The local write and the queue insert happen in two separate awaits.\n- **No poison-message handling.** A permanent 4xx is retried forever and blocks everything behind it.\n- **Parallel drains.** `Promise.all` over the queue sends updates before creates.\n\n## Watch out\n\n- **Enqueue and local write must be atomic.** If the app dies between them, you get a local record that never syncs, or a queued write with no local row. Use one SQLite transaction.\n- **Ordering.** Draining in parallel can send \"update\" before \"create.\" Drain serially per entity, at least.\n- **Poison messages.** A mutation the server will always reject (validation error) blocks the queue forever. Separate permanent errors (4xx) from transient ones (network, 5xx) and move permanent failures to a dead-letter list the user can see.\n- **Retry storms.** Without backoff and jitter, every device hammers the API the moment it recovers.",
@@ -332,7 +510,83 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m1-4"
-      }
+      },
+      "demo": "outbox",
+      "walkthrough": {
+        "title": "An offline 'like' button, built up in four moves",
+        "steps": [
+          {
+            "title": "The version that loses likes",
+            "body": "A smaller problem than the lab: liking a post.\n\n```ts\nasync function like(postId) {\n  await api.post('/likes', { postId });\n  setLiked(true);\n}\n```\n\nIn a lift with no signal, the request fails and nothing happens. The user taps again, and again. This is the starting point for every offline feature: the UI waits on the network."
+          },
+          {
+            "title": "Move 1: save locally first, with your own id",
+            "body": "```ts\nfunction like(postId) {\n  const likeId = randomUUID();          // the phone makes the id\n  localLikes.add({ id: likeId, postId, synced: false });\n  setLiked(true);                       // instant\n  outbox.push({ key: randomUUID(), type: 'like.create', payload: { id: likeId, postId } });\n}\n```\n\nThe like exists on the device immediately. The outbox entry is a note to self: \"tell the server about this later\". In a real app the local write and the outbox write happen in one database transaction, so a crash can't leave one without the other."
+          },
+          {
+            "title": "Move 2: send the queue in order",
+            "body": "```ts\nasync function drain() {\n  while (outbox.length) {\n    const entry = outbox[0];\n    await api.post('/mutations', entry, { headers: { 'Idempotency-Key': entry.key } });\n    outbox.shift();\n    localLikes.markSynced(entry.payload.id);\n  }\n}\n```\n\nOne at a time, oldest first, and an entry is removed only after the server confirmed it. If the send throws, the loop stops and the entry is still at the front for next time."
+          },
+          {
+            "title": "Move 3: make retries safe",
+            "body": "Suppose the server saved the like but the response got lost. The phone retries, and now there are two likes. Unless the server remembers keys:\n\n```ts\n// server\nif (seenKeys.has(key)) return previousResult(key);\napplyMutation(body);\nseenKeys.add(key);\n```\n\nBecause the key was created once, with the outbox entry, every retry carries the same key and the server applies it once. Try exactly this in the diagram above: lose a response with the keys on, then off."
+          },
+          {
+            "title": "Move 4: don't retry forever",
+            "body": "```ts\ntry {\n  await send(entry);\n} catch (err) {\n  if (isPermanent(err)) { deadLetter.push(entry); outbox.shift(); continue; }   // 400, 422: retrying can't help\n  entry.attempts++;\n  entry.nextAttemptAt = Date.now() + backoffMs(entry.attempts);                 // wait longer each time\n  break;\n}\n```\n\nTwo kinds of failure, two responses. A bad request moves aside so it can't block the queue. A network failure waits, with a growing, randomised delay. That's the whole engine; the lab has you build it on SQLite with tests for each move."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`createNote` (and `updateNote`)",
+          "levels": [
+            "Two writes must succeed or fail together: the note row and the outbox row.",
+            "Put both inside one `db.transaction`. Generate two ids: one for the note, one for the outbox entry (that second one becomes the idempotency key).",
+            "`await db.transaction(async (tx) => { await tx.run('INSERT INTO notes (id, text, updated_at, dirty) VALUES (?, ?, ?, 1)', [id, text, t]); await enqueue(tx, { id: uuid(), entityId: id, type: 'note.create', payload: { id, text, updatedAt: t } }, t); });`"
+          ]
+        },
+        {
+          "todo": "`drain`: the happy path",
+          "levels": [
+            "Send entries oldest first, one at a time. The entry's own id is the idempotency key.",
+            "Loop over `peekAll(db)`. After a successful `send`, delete the entry. If that note has no more entries queued, set its `dirty` to 0. Do both in one transaction.",
+            "`await send({ type: entry.type, payload: JSON.parse(entry.payload) }, entry.id);` then in a transaction: `DELETE FROM outbox WHERE id = ?`, `SELECT COUNT(*) AS n FROM outbox WHERE entity_id = ?`, and if zero `UPDATE notes SET dirty = 0 WHERE id = ?`."
+          ]
+        },
+        {
+          "todo": "`drain`: failures and backoff",
+          "levels": [
+            "A failed send is one of two kinds. Which kind decides whether the loop continues or stops.",
+            "Permanent (`isPermanent(error)`): copy the entry into `dead_letter`, delete it from the outbox, continue. Otherwise: increase `attempts`, set `next_attempt_at = now + backoffMs(attempts)`, and return with `stopped: true`. Also stop when the first entry's `next_attempt_at` is still in the future.",
+            "`isPermanent`: `error instanceof HttpError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429`. `backoffMs`: `Math.floor(random() * Math.min(capMs, baseMs * 2 ** attempt))`."
+          ]
+        },
+        {
+          "todo": "Test: overlapping drains never double-send",
+          "levels": [
+            "Two calls to `drain` at the same moment should result in one run.",
+            "Keep the running promise in a module-level variable. If it's set, return it; clear it when the run finishes.",
+            "`let inFlight = null; export function drain(deps) { inFlight ??= drainOnce(deps).finally(() => { inFlight = null; }); return inFlight; }`"
+          ]
+        },
+        {
+          "todo": "`registerSyncTriggers`",
+          "levels": [
+            "Run sync on a real reconnect (offline, then online) and when the app becomes active. The first network report isn't a reconnect.",
+            "Remember the previous connection state in a variable. Call `run` only when it was `false` and is now true.",
+            "`let was = null; const off = netInfo.addEventListener((s) => { const on = !!s.isConnected; if (on && was === false) run(); was = on; }); const sub = appState.addEventListener('change', (s) => { if (s === 'active') run(); }); return () => { off(); sub.remove(); };`"
+          ]
+        }
+      ],
+      "videos": [
+        {
+          "title": "Offline first applications in React Native done well",
+          "by": "Callstack",
+          "url": "https://www.youtube.com/watch?v=SjiGEIhRMh4",
+          "why": "An older talk, but the ideas haven't changed: optimistic updates, queued actions and what \"offline first done well\" means."
+        }
+      ]
     },
     "m1-5": {
       "content": "## The problem\n\nYesterday you built an outbox. Today you find out whether you can *explain* one under pressure, which is the skill an interview actually tests. Most candidates can draw \"queue → API\" on a whiteboard. Far fewer can say what happens when the app is killed mid-sync, when two people edit the same record, or when the server rejects a write the user thinks already saved.\n\n## The idea\n\nA complete answer walks one record through its whole life and names the failure at each step:\n\n1. **Create**: client UUID, local write marked pending, UI updates instantly, outbox entry written in the same transaction.\n2. **Queue**: persisted, ordered per entity, each entry carrying an idempotency key.\n3. **Send**: triggered by reconnect, foreground and enqueue; serial drain; backoff with jitter.\n4. **Retry**: transient failures retried; permanent failures moved to dead letter and shown to the user.\n5. **Reconcile**: on success, mark synced and apply the server's canonical version (server-set timestamps, computed fields). On conflict, apply your stated rule and tell the user if their change lost.\n\nThen the questions that separate senior from lead: how do you observe this in production (queue depth, oldest pending age, dead-letter rate as metrics)? How do you migrate the outbox format in an app update without losing queued writes? What does the user see at each step?\n\n## In practice\n\nUse a timer. Give yourself 10 minutes per question below, answer out loud and record it. Then compare against your Day 9 code and the field-service case study you'll meet on Day 24. Write the gaps in `notes/p1.md`. The point is to find what you *can't* say yet.\n\n## In your world\n\nIf you can answer all five without notes, you have one of the strongest mobile system-design answers there is. Offline sync comes up in a large share of mobile design rounds, either directly (\"design an offline-first app\") or as a follow-up (\"what if the user loses signal?\").\n\n## Why it's this way\n\nOffline sync shows up in mobile design rounds because it tests everything at once: data modelling, failure handling, UX under uncertainty and operational awareness. There's no single right design, so interviewers listen for whether you can name each failure and the cost of your chosen rule. That's also exactly the judgment an agent can't supply for you: it will design a sync system, but it won't tell you what your choice loses unless you ask.\n\n## What the agent gets wrong\n\nBefore answering the questions below yourself, ask an agent to \"design an offline mutation queue\" and critique its answer:\n\n- Does it mention idempotency without being prompted?\n- Does it name a conflict rule and what that rule loses?\n- Does it mention what the user sees at each step, and how to observe the system in production?\n\nMost fluent agent designs skip at least two. Noticing which ones is the skill being tested.\n\n## Watch out\n\n- Don't skip the user experience. \"What does the user see?\" at each step is a lead-level question, not a UX afterthought.\n- Name a conflict rule *and* its cost. Every rule loses something; saying what yours loses is the strong part of the answer.\n\n## Checkpoint\n\n1. Walk a single \"close job\" action from tap to server-confirmed, naming what's persisted at each step and what happens if the app is killed right after each one.\n2. Two technicians edit the same job offline: one changes the notes, the other the status. Your rule is whole-record last-write-wins. What is lost, and what would you change?\n3. The server rejects a queued write with a validation error three hours after the user saw it \"saved.\" What does the user see, and how do they recover?\n4. Your next app release changes the outbox entry format. How do you ship it without dropping writes queued on devices running the old version?\n5. Name three production metrics that would tell you the sync system is unhealthy before users complain.",

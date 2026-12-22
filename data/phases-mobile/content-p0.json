@@ -73,7 +73,54 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m0-0"
-      }
+      },
+      "walkthrough": {
+        "title": "Your first red-to-green loop",
+        "steps": [
+          {
+            "title": "Run the tests and read the summary",
+            "body": "Every lab lesson starts the same way: the tests fail, and the list of failures is your to-do list.\n\n```bash\nnpm test\n```\n\nDon't read the stack traces yet. Read only the test names, like `.env is git-ignored before any secret exists`. Each name is one sentence describing what \"done\" means."
+          },
+          {
+            "title": "Open one failing test",
+            "body": "Open `tests/m0-0.test.tsx` and find that test. It reads `.gitignore`, splits it into lines, and expects one of them to be exactly `.env`.\n\nThat tells you the fix precisely: one line in one file. A test is the most exact description of a task you'll ever get, so read the test before the brief when the two seem to disagree."
+          },
+          {
+            "title": "Make the smallest change that passes",
+            "body": "Add the line to `.gitignore`:\n\n```text\n.env\n```\n\nRun only that file to get a fast answer: `npx jest tests/m0-0.test.tsx`. One test turns green. Resist fixing three things at once: when a single change turns a test green, you know exactly what did it."
+          },
+          {
+            "title": "Commit, push, open the PR",
+            "body": "```bash\ngit add -A && git commit -m \"m0-0: ignore .env\"\ngit push -u origin work/m0-0\n```\n\nOpen a pull request into `lesson/m0-0-start`. CI runs the same `npm run check` you ran locally. Repeat the loop, one test at a time, until the list is empty. Every later lesson is this same loop with harder tests."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`generatePosts(count)`",
+          "levels": [
+            "You need an array with exactly `count` items, where item `i` is always the same post.",
+            "`Array.from({ length: count }, (_, i) => ...)` gives you the index. Build every field from `i`, so ids are unique and stable.",
+            "Each item: `{ id: 'post-' + i, title: 'Post number ' + i, author: AUTHORS[i % AUTHORS.length], likes: (i * 7919) % 1000, imageUrl: 'https://picsum.photos/seed/rnlab-' + i + '/96/96' }`."
+          ]
+        },
+        {
+          "todo": "`FeedScreen` and `PostRow`",
+          "levels": [
+            "The tests look for a list with `testID=\"feed-list\"`, rows with the button role, and `onOpen` called with a post id.",
+            "Use a `FlatList` whose `data` is the posts sorted by likes. Each row is a `Pressable` with `accessibilityRole=\"button\"` that calls `onPress`. Write it the obvious way, with no memoization.",
+            "In `FeedScreen`: `renderItem` returns a `PostRow` with `post={item}` and `onPress={() => onOpen(item.id)}`. In `PostRow`: an `Animated.View` wrapping a `Pressable` that contains an `Image`, the title and the author line; start an `Animated.timing` on opacity in a `useEffect`."
+          ]
+        },
+        {
+          "todo": "The `.env.example` and notes tests",
+          "levels": [
+            "The test reads real files from the repo root. Check the exact names it expects.",
+            "`.env.example` needs the keys present with nothing after the `=`. The notes test loops from 0 to 7.",
+            "`.env.example` lines: `EXPO_PUBLIC_POSTHOG_KEY=` and `ANTHROPIC_API_KEY=`. Create `notes/p0.md` through `notes/p7.md`, each with at least a heading."
+          ]
+        }
+      ]
     },
     "m0-1": {
       "content": "## The problem\n\nA list that scrolled at 60fps in the demo starts dropping frames the moment the backend team adds a \"typing indicator\" field to the message payload. Nobody touched the render code. Support tickets call it \"laggy,\" which tells you nothing. You open the profiler expecting a render problem and instead see something stranger: every keystroke in a totally unrelated settings screen is also now slower.\n\nThat symptom — a change in one corner of the app slowing down an unrelated corner — is a Bridge symptom. Before you can reason about where performance problems come from in React Native, you have to know which architecture you're actually running, because the two generations fail in completely different ways.\n\n## The idea\n\nFor years, React Native's JS and native sides talked to each other across \"the Bridge\": every call — a style update, a native method invocation, a layout measurement — was serialized to JSON, batched, and shipped across asynchronously. Picture two people who don't speak the same language, passing paper notes through a mail slot. It works, but every single sentence has to be translated and slipped through the slot, and the mail slot doesn't care which conversation a note belongs to — if someone else's novel is being pushed through at the same time, your one-line note waits in the queue behind it. That's the typing-indicator bug: more payload traffic on one screen backs up the single shared channel that every screen depends on.\n\nThe New Architecture throws out the mail slot. **JSI** (JavaScript Interface) lets JS hold a direct reference to a native object or method and call it synchronously, no serialization, no queue — like handing someone the object itself instead of describing it in a note. **TurboModules** use JSI to load native modules lazily and call them directly. **Fabric** is the new renderer: it uses a shared C++ layer for the UI tree instead of pushing every layout change across the Bridge, and supports concurrent rendering so layout work doesn't block everything else. **Codegen** takes a TypeScript (or Flow) spec of a native module's interface and generates the typed native glue code at build time, so JS and native can't silently drift out of sync.\n\n## In practice\n\nA TurboModule starts as a spec file, not an implementation:\n\n```ts\n// NativeHaptics.ts\nimport type { TurboModule } from \"react-native\";\nimport { TurboModuleRegistry } from \"react-native\";\n\nexport interface Spec extends TurboModule {\n  impact(style: string): void;\n}\n\nexport default TurboModuleRegistry.getEnforcing(\"Haptics\") as Spec;\n```\n\nCodegen reads this and generates the native-side interface (Objective-C++/Swift protocol on iOS, a Java/Kotlin interface on Android) at build time — you implement against a contract the compiler enforces, rather than a loosely-typed bridge call that fails silently at runtime if a name or type drifts.\n\nUnder Fabric, a `View` update doesn't serialize a diff across the Bridge — the shadow tree lives in C++ and both JS and native read from (and in concurrent mode, prepare updates against) the same underlying tree. That's what makes synchronous layout measurement possible: `measure()` doesn't have to round-trip through an async queue anymore.\n\n## In your world\n\nSameGen almost certainly ships with the New Architecture enabled by default in recent Expo/RN versions — check `newArchEnabled` in your `app.json`/`gradle.properties`. If a screen in SameGen feels proportionally slower as other unrelated traffic increases (more WebSocket messages, more background syncs), that's the Bridge symptom pattern to go looking for, and the fix is rarely \"optimize the render\" — it's reducing what crosses the boundary, or confirming TurboModules are actually in play for the hot path.\n\nWhen you're asked in an interview to explain the New Architecture, naming JSI/Fabric/TurboModules/Codegen is table stakes. What separates a senior answer is explaining *why* each piece removes a specific class of bottleneck — the mail-slot analogy above, stated in your own words, is exactly that kind of answer.\n\n## Why it's this way\n\nThe old Bridge was a reasonable design for 2015. JavaScript engines on phones were slow, and an asynchronous, batched JSON message queue kept JS and native code fully decoupled and easy to debug. Its costs grew as apps did: every crossing paid for serialisation, nothing could be synchronous, and layout could never be measured and used in the same frame.\n\nJSI exists because the engine (Hermes) is embedded in C++, so native objects can be exposed to JS directly as host objects. Fabric and TurboModules are what you build once that's possible: a renderer that can work synchronously when it must, and modules loaded lazily with types generated from one spec.\n\n## What the agent gets wrong\n\n- **Old-architecture answers.** Agents trained on years of Bridge-era code suggest `NativeModules.X`, `requireNativeComponent` and `UIManager` calls. They still work through interop layers but aren't the New Architecture way.\n- **\"JSI makes everything faster.\"** It removes serialisation cost; it doesn't make slow JS fast or move work off the JS thread. Push back on vague speed claims.\n- **Confident but wrong internals.** Ask an agent to explain the render pipeline and it may mix up Fabric's shadow tree with the old shadow thread. Check against the React Native architecture docs.\n- **Libraries without New Architecture support.** Verify every suggested dependency on React Native Directory.\n\n## Watch out\n\n- Don't describe the New Architecture as \"just faster\" — say what mechanism removed which cost (serialization, the shared queue, async-only native calls).\n- TurboModules are lazy-loaded; a module you never call is never initialized — this matters when explaining startup time, not just runtime perf.\n- Fabric's synchronous capability is opt-in behavior for specific operations, not a blanket guarantee that every native call is now synchronous.\n- Codegen failures are build-time, which is the point — if you've only ever seen bridge-style runtime `undefined` errors from a native call, you haven't hit a Codegen-generated interface yet.",
@@ -137,7 +184,21 @@
         "brief": "You asked an agent for \"a fast, production-ready feed screen.\" It returned the code below and said it's optimised. Find at least four problems before revealing the answer. For each one, name which thread it hurts.",
         "code": "```ts\nfunction Feed({ posts, onOpen }) {\n  const [offset, setOffset] = useState(0);\n  const sorted = posts.sort((a, b) => b.likes - a.likes);   // most liked first\n\n  return FlatList({\n    data: sorted,\n    onScroll: (e) => setOffset(e.nativeEvent.contentOffset.y),\n    renderItem: ({ item }) => PostRow({ post: item, onPress: () => onOpen(item.id) }),\n    keyExtractor: (item, index) => String(index),\n  });\n}\n\nfunction PostRow({ post, onPress }) {\n  const fade = useRef(new Animated.Value(0)).current;\n  useEffect(() => {\n    Animated.timing(fade, { toValue: 1, duration: 250, useNativeDriver: false }).start();\n  }, []);\n  return Pressable({ onPress, children: Text({ children: post.title }) });\n}\n```",
         "answer": "1. **`posts.sort(...)` mutates the prop in place and runs on every render.** It changes the parent's array (a source of baffling bugs) and repeats an O(n log n) sort on the JS thread each time. Copy and memoise: `useMemo(() => [...posts].sort(...), [posts])`.\n2. **`onScroll` sets state on every scroll event.** The whole list re-renders up to 60 times a second, flooding the JS thread. If you need the offset, use an animated value or a ref, and throttle.\n3. **A new `renderItem` and a new `onPress` per row on every render.** Every row re-renders whenever anything changes. Use a stable `renderItem` (`useCallback`) and pass `onOpen` plus the id down.\n4. **Index keys.** After sorting or inserting, rows get reused for the wrong items, which breaks animations and row state. Key by `item.id`.\n5. **`useNativeDriver: false`.** The fade runs frame by frame on the JS thread, so it stutters exactly when the JS thread is already busy. Opacity animations can use the native driver.\n\nBonus: `PostRow` is not memoised, so even with stable props it re-renders with the list."
-      }
+      },
+      "videos": [
+        {
+          "title": "Bringing the New React Native Architecture to the OSS community (React Native EU 2022)",
+          "by": "Callstack",
+          "url": "https://www.youtube.com/watch?v=GJxL2aiIX3Q",
+          "why": "A React Native core engineer explains what Fabric and TurboModules replace and why. Watch for how a call crosses from JS to native without the Bridge."
+        },
+        {
+          "title": "What is JSI? New React Native Architecture",
+          "by": "Software Mansion",
+          "url": "https://www.youtube.com/watch?v=SMJCAqLnHm4",
+          "why": "A one-minute answer to \"what is JSI?\" to replay before the quiz."
+        }
+      ]
     },
     "m0-2": {
       "content": "## The problem\n\nA list scrolls smoothly in the simulator and stutters badly on a mid-tier Android phone. You profile it and see dropped frames, but the component code looks fine — no obvious O(n²) loop, no giant re-render. The real question you haven't asked yet is: *which thread is actually blocked?* Jank has at least three different root causes in React Native, and they require completely different fixes.\n\n## The idea\n\nThink of a restaurant with three stations. The **JS thread** is the kitchen — it runs your application logic, event handlers, and component render functions. The **UI thread** (also called the main/native thread) is the dining room — it's what actually draws pixels on screen and must respond to touch input immediately, every single frame, or the whole experience reads as broken. The **Shadow thread** is the floor plan department — under Fabric, it computes layout (via Yoga) off the main thread, so laying out a complex screen doesn't block drawing.\n\nIf the kitchen (JS thread) is slow — a heavy computation in a reducer, a huge list re-rendering unnecessarily — the dining room can still serve existing plates (already-rendered UI responds to touch, scrolls smoothly) for a moment, but nothing *new* comes out: taps don't trigger new UI, state updates stall. If the dining room (UI thread) itself is blocked — a native animation driver doing synchronous work, or certain native view updates — touch handling and scrolling freeze outright, which is the more severe and more visible failure.\n\n## In practice\n\nThree different symptoms, three different diagnoses:\n\n```\nSymptom: scrolling itself is choppy, but a tap still highlights instantly\n→ Likely JS thread: heavy work in render, unmemoized components re-rendering on every scroll event\n\nSymptom: the whole screen freezes, taps don't even show a press state\n→ Likely UI thread: a synchronous native operation, or non-native-driver animations\ncompeting with scroll's own UI-thread work\n\nSymptom: smooth scroll, but switching tabs/screens has a visible layout \"pop\"\n→ Likely Shadow thread: a complex Yoga layout tree recalculating on navigation\n```\n\nUse the Flipper / React DevTools Profiler to see which components re-render and how long; use the native Perf Monitor (shake menu → Perf Monitor, or the equivalent dev menu) to watch JS vs UI FPS as two separate numbers — this is the single most useful number for telling the three apart, because JS FPS and UI FPS can diverge.\n\n```ts\n// A common JS-thread offender: an inline function/object recreated every render\n// forces every list row to re-render even when its own data hasn't changed.\nFlatList({\n  renderItem: ({ item }) => Row({ item, onPress: () => handlePress(item) }), // new fn every render\n});\n\n// Fixed: stable reference, passed down instead of recreated per row\nconst renderItem = useCallback(({ item }) => Row({ item, onPress }), [onPress]);\n```\n\n## In your world\n\nWhen SameGen's feed or chat screen is reported as \"laggy,\" the first move isn't opening the component file — it's opening Perf Monitor and reading the JS FPS and UI FPS numbers separately. If JS FPS drops but UI FPS stays near 60, you're chasing a render problem (memoization, list virtualization). If UI FPS drops too, you're chasing something on the native side — an animation not using the native driver, or a heavy native view update, and no amount of `React.memo` will fix it.\n\n## Why it's this way\n\nMobile UI frameworks are single-threaded by design. UIKit and Android Views are only safe to touch from the main thread, because locking every view property would be slow and error-prone. React Native adds a JS thread so your app logic can't block touch handling, and Fabric moves layout work so it can run without blocking drawing.\n\nThat split is why \"the app is laggy\" always needs one more question: which thread? Each one fails differently because each one owns different work.\n\n## What the agent gets wrong\n\n- **Memoisation as the default answer.** Ask \"why is my list janky\" and most agents reply with `React.memo` and `useCallback` before asking for a profile. That fixes JS-thread problems only.\n- **Animations on the JS thread.** Generated animation code often omits `useNativeDriver: true` or uses state-driven animations instead of Reanimated worklets.\n- **Heavy work in render.** Agents put sorting, filtering and date formatting inline in components. Fine for 20 items, a stall for 2,000.\n- **Ignoring Android.** Code that's smooth on a fast iPhone simulator is often what the agent tested in its head. Always check on a mid-range Android device.\n\n## Watch out\n\n- \"It's laggy\" is not a diagnosis. The first diagnostic step is always: which thread, confirmed by the FPS split, not assumed from where the bug *feels* like it lives.\n- A `useCallback`/`useMemo` fix for a UI-thread problem does nothing — don't reach for render optimization reflexively.\n- Shadow-thread (layout) jank often shows up specifically on navigation/mount, not during steady-state scrolling — that timing is itself a diagnostic clue.\n- Interviewers at lead level listen for whether you reach for the FPS-split diagnostic before proposing a fix — proposing `React.memo` as a first move, with no diagnosis, reads as junior.",
@@ -202,7 +263,75 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m0-2"
-      }
+      },
+      "demo": "threads",
+      "walkthrough": {
+        "title": "Fixing a janky contacts list, one cause at a time",
+        "steps": [
+          {
+            "title": "Start with a list that re-renders everything",
+            "body": "A different screen from the lab: a contacts list with a search box.\n\n```ts\nfunction Contacts({ contacts }) {\n  const [query, setQuery] = useState('');\n  const shown = contacts.filter((c) => c.name.includes(query)).sort(byName);\n  return FlatList({\n    data: shown,\n    renderItem: ({ item }) => ContactRow({ contact: item, onCall: () => call(item.id) }),\n  });\n}\n```\n\nEvery keystroke re-runs the filter and sort, creates a new `renderItem`, and gives every row a new `onCall`. All of that is JS-thread work."
+          },
+          {
+            "title": "Measure before changing anything",
+            "body": "Add a counter to prove it:\n\n```ts\nlet renders = 0;\nfunction ContactRow(props) {\n  renders++;\n  console.log('row renders so far:', renders);\n  // ...\n}\n```\n\nType one letter. With 20 rows on screen the count jumps by 20. Now you have a number to beat, which is the habit this whole phase is about: measure, change one thing, measure again."
+          },
+          {
+            "title": "Stop recomputing: useMemo",
+            "body": "```ts\nconst shown = useMemo(\n  () => contacts.filter((c) => c.name.includes(query)).sort(byName),\n  [contacts, query],\n);\n```\n\nThe filter and sort now run only when `contacts` or `query` change. Note that `filter` already returns a new array, so sorting it doesn't touch the caller's data. In the lab there's no `filter`, so you'll need to copy first."
+          },
+          {
+            "title": "Stop re-rendering rows: stable props + memo",
+            "body": "```ts\nconst renderItem = useCallback(({ item }) => ContactRow({ contact: item, onCall: call }), []);\n\nconst ContactRow = memo(function ContactRow({ contact, onCall }) {\n  const handlePress = useCallback(() => onCall(contact.id), [onCall, contact.id]);\n  // ...\n});\n```\n\n`memo` only helps if the props are the same objects as last time. That's why the row now takes the shared `call` function plus its own id, instead of a fresh closure per row. Run the counter again: typing a letter that keeps a row visible no longer re-renders it."
+          },
+          {
+            "title": "Give rows a real identity",
+            "body": "```ts\nkeyExtractor: (contact) => contact.id\n```\n\nWith index keys, filtering shifts every row down a slot and React reuses row 3's component for a different person. With id keys each row keeps its own state and animations. Your lab feed has all four of these problems, plus two more on the animation side."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "Test: sorts a copy instead of mutating",
+          "levels": [
+            "The test passes a frozen array. What does `.sort()` do to the array it's called on?",
+            "`sort` reorders in place. Make a copy first, and wrap the whole thing so it only runs when `posts` changes.",
+            "`const sorted = useMemo(() => [...posts].sort((a, b) => b.likes - a.likes), [posts]);`"
+          ]
+        },
+        {
+          "todo": "Tests: re-rendering and scrolling re-render no rows",
+          "levels": [
+            "Three things change on every render of `FeedScreen` today: the `renderItem` function, each row's `onPress`, and (while scrolling) a piece of state. Each one alone is enough to re-render every row.",
+            "Wrap `PostRow` in `memo` and pass it `onOpen` plus the post, so its props stay identical. Make `renderItem` stable with `useCallback`. Remove the `useState` that stores the scroll offset.",
+            "`PostRow` props become `{ post, onOpen }`, with `const handlePress = useCallback(() => onOpen(post.id), [onOpen, post.id])` inside. In `FeedScreen`: `const renderItem = useCallback(({ item }) => ..., [onOpen])`. If you keep a scroll effect, use `Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })` on an `Animated.FlatList`."
+          ]
+        },
+        {
+          "todo": "Test: every animation runs on the native driver",
+          "levels": [
+            "Look at the config object passed to `Animated.timing` in `PostRow`.",
+            "Opacity and transforms can be animated on the UI thread. One flag in the config decides which thread drives the animation.",
+            "`Animated.timing(fade, { toValue: 1, duration: 250, useNativeDriver: true })`."
+          ]
+        },
+        {
+          "todo": "Test: rows are keyed by post id",
+          "levels": [
+            "The test calls your `keyExtractor` with an item and an index and expects the item's own id back.",
+            "Define it once, outside the component, so it's also a stable reference.",
+            "`const keyExtractor = (item) => item.id;` above `FeedScreen`, then pass `keyExtractor={keyExtractor}`."
+          ]
+        }
+      ],
+      "videos": [
+        {
+          "title": "Master JavaScript Performance in React Native (Part 1)",
+          "by": "Callstack",
+          "url": "https://www.youtube.com/watch?v=a2HkkkisIAg",
+          "why": "Profiling real JS-thread bottlenecks: Context misuse, FlatList misconfiguration and expensive synchronous work. Watch how they measure before fixing."
+        }
+      ]
     },
     "m0-3": {
       "content": "## The problem\n\nA product review flags your app's cold start as \"feels slow compared to native apps\" — no crash, no error, just a vague multi-second gap between tapping the icon and seeing the first real screen. You check your bundle size and it's not unusually large. The gap isn't download time or network time. It's the time your JavaScript engine spends parsing and compiling your JS bundle before any of it can run — and that cost used to be much bigger than most RN developers realized.\n\n## The idea\n\nImagine two ways of shipping a cookbook to a chef. One way: ship the recipes as a huge block of handwritten prose, and the chef has to read and mentally parse every sentence from scratch, every single time they open the book. The other way: pre-translate the recipes into a chef's own shorthand notation once, store *that*, and the chef just scans the shorthand each time — no parsing of full sentences required.\n\nJavaScriptCore (the old default engine) worked the first way for every cold start: parse and compile the full JS source, every launch. **Hermes** is React Native's own JS engine, and its key trick is precompiling your JS into bytecode *ahead of time*, at build time — the shorthand notation. At launch, Hermes just loads and executes bytecode directly, skipping the expensive parse-and-compile step JavaScriptCore had to redo every time.\n\n## In practice\n\nYou can see this difference directly. With Hermes enabled (the default in modern RN/Expo), your build produces a `.hbc` (Hermes bytecode) file instead of shipping raw JS to be parsed on-device:\n\n```bash\n# Inspect whether a build is using Hermes bytecode\nnpx react-native info\n# Check the bundle: a Hermes bytecode file starts with a specific magic header,\n# distinguishable from plain JS source\n```\n\nMeasuring cold start concretely, rather than guessing:\n\n```ts\n// A simple, honest cold-start measurement: timestamp at the very top of index.js\n// and again once your first meaningful screen has rendered.\nconst APP_START = Date.now();\n// ...later, in your first screen's useEffect:\nuseEffect(() => {\n  console.log(\"cold start to first screen (ms):\", Date.now() - APP_START);\n}, []);\n```\n\nRun that on the actual lowest-tier device your users have — cold start differences between Hermes and JSC are far more visible on budget Android hardware than on a developer's own flagship phone or simulator, which is exactly why this class of problem is easy to miss in development.\n\n## In your world\n\nIf SameGen targets a broad Android install base (and most consumer apps do, including yours per your growth numbers), confirm Hermes is actually enabled — it has been the default for a while, but a legacy config or an explicit opt-out can silently leave it off. Then measure cold start on an actual budget device, not just your dev phone; the perf before/after write-up you're building for your portfolio is a natural fit here if SameGen's cold start has room to improve — real before/after numbers on a cheap Android device make for a far stronger interview story than a synthetic benchmark.\n\n## Why it's this way\n\nJavaScriptCore was built for browsers, where JIT compilation pays off over long sessions. Phones are a different deal: apps start cold many times a day, and iOS doesn't allow third-party JIT anyway. Hermes was designed for that case. It compiles JavaScript to bytecode at build time, so the phone skips parsing and compiling on every launch, and it uses less memory at the cost of peak throughput.\n\nSo startup is a budget you spend with every import that runs at launch. The engine choice reduces the fixed cost; your code decides the rest.\n\n## What the agent gets wrong\n\n- **Eager imports everywhere.** Generated code imports every screen, SDK and polyfill at the top of the entry file. Each one adds startup work. Look for what could load lazily.\n- **SDK initialisation at module load.** Analytics, crash reporting and remote config set up synchronously before the first frame. Ask the agent which inits must block startup and defer the rest.\n- **Measuring the wrong build.** Agents quote startup from debug builds or from Metro-served bundles. Insist on release builds.\n- **Outdated advice.** \"Enable Hermes\" tips from 2021 — Hermes has been the default for years. Old advice signals the agent is working from old sources.\n\n## Watch out\n\n- Hermes being \"the default\" doesn't mean it's guaranteed on for every project — verify it explicitly rather than assuming.\n- Cold-start numbers measured only on a developer's own phone understate the real problem; budget Android devices are where this class of issue actually bites users.\n- Bytecode precompilation helps parse/compile time specifically — it does not fix a slow first API call or a heavy synchronous native init, which are separate cold-start costs with separate fixes.\n- \"The app feels slow to open\" is a vague bug report; the APP_START-to-first-screen timestamp pattern above turns it into a number you can actually track before/after a fix.",
@@ -251,7 +380,76 @@
       "code": {
         "repo": "Aswin-Dot/rn-lab",
         "lesson": "m0-3"
-      }
+      },
+      "walkthrough": {
+        "title": "Deferring one slow startup call",
+        "steps": [
+          {
+            "title": "Put a number on startup",
+            "body": "A different app from the lab: a store-locator that sets up a maps SDK when it launches.\n\n```ts\n// index.ts\nconst t0 = Date.now();\ninitMaps();              // takes ~180 ms\nregisterRootComponent(App);\n\n// App.tsx, inside the first screen\nuseEffect(() => {\n  console.log('first screen after', Date.now() - t0, 'ms');\n}, []);\n```\n\nLaunch a release build five times and take the median. Say it's 620 ms. That's the baseline; without it you can't tell whether any change helped."
+          },
+          {
+            "title": "Ask what the first screen actually needs",
+            "body": "The first screen is a list of saved stores. It shows no map. So `initMaps()` costs 180 ms before the first frame and gives the user nothing for it.\n\nThis question, \"what does the first frame need?\", is the whole technique. Crash reporting usually must start first. Almost everything else can wait."
+          },
+          {
+            "title": "Move the call to after the first frame",
+            "body": "```ts\n// index.ts — initMaps() removed\nregisterRootComponent(App);\n\n// App.tsx\nuseEffect(() => {\n  requestIdleCallback(() => initMaps());\n}, []);\n```\n\n`useEffect` runs after the first render is on screen, and `requestIdleCallback` waits for a quiet moment on the JS thread. The work still happens, just not while the user is staring at a blank screen."
+          },
+          {
+            "title": "Guard the code that depends on it",
+            "body": "Anything that uses maps must now cope with \"not ready yet\":\n\n```ts\nasync function openMap() {\n  await mapsReady;   // a promise resolved at the end of initMaps()\n  showMap();\n}\n```\n\nMeasure again: the median drops to about 440 ms. Deferring always has this second half. If you skip it, you trade a slow start for a crash on the first tap."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`getAppStart()`",
+          "levels": [
+            "The timestamp must be taken when the module is first loaded, not when the function is called.",
+            "A `const` at the top level of a module runs once, at import time. Return it from the function.",
+            "`const appStart = Date.now();` at module top level, then `export function getAppStart() { return appStart; }`."
+          ]
+        },
+        {
+          "todo": "`startCritical()` and `scheduleDeferred()`",
+          "levels": [
+            "The tests check which SDKs are ready right after each call. Only one SDK must be ready before the first frame.",
+            "`startCritical` calls one `init()`. `scheduleDeferred` takes a `schedule` function and gives it a task that runs the other two. Its default should use `requestIdleCallback`.",
+            "`export function scheduleDeferred(schedule = whenIdle) { schedule(() => { analytics.init(); remoteConfig.init(); }); }` where `whenIdle = (task) => requestIdleCallback(() => task())`."
+          ]
+        },
+        {
+          "todo": "`markFirstScreen()`",
+          "levels": [
+            "It must report once per launch and return `null` on later calls. You need a variable that remembers whether it already ran.",
+            "A module-level `let reported = false`. Compute `now - getAppStart()`, pass it to `report`, return it. `__resetStartupForTests` sets the flag back to false.",
+            "`if (reported) return null; reported = true; const ms = now - getAppStart(); report(ms); return ms;` with defaults `now = Date.now()` and `report = (ms) => console.log(...)`."
+          ]
+        },
+        {
+          "todo": "Test: index.ts imports appStart first",
+          "levels": [
+            "The test reads `index.ts` as text and looks at the first line starting with `import`.",
+            "Imports are evaluated before the file's own code, in order. A bare import with no names is enough to run a module.",
+            "First line of `index.ts`: `import './src/app/appStart';`. Then remove the `analytics.init()` and `remoteConfig.init()` calls, keep `startCritical()`."
+          ]
+        }
+      ],
+      "videos": [
+        {
+          "title": "Is your React Native app slow to start?",
+          "by": "evening kid",
+          "url": "https://www.youtube.com/watch?v=zJ78I3Ytdek",
+          "why": "A short, concrete cause of slow startup: native dependencies you no longer use."
+        },
+        {
+          "title": "Hermes: better performance with runtime bytecode translation (React Universe Conf 2024)",
+          "by": "Callstack",
+          "url": "https://www.youtube.com/watch?v=GUM64b-gAGg",
+          "why": "From the Hermes team: how bytecode is produced and run. Optional and deeper; watch after the lesson."
+        }
+      ]
     },
     "m0-4": {
       "content": "## The problem\n\nReading about the New Architecture and nodding along is not the same as being able to explain it cold, in an interview, with someone watching you think. The gap between \"I understand this\" and \"I can produce this under mild pressure\" is exactly what a checkpoint is for.\n\n## The idea\n\nThis module has no new material. It's a forcing function: four oral-exam questions, answered out loud, with no notes and no re-reading Phase 0 first. If you stumble on one, that's useful information — go back and re-read that specific module, then come back and answer again from scratch a day later.\n\n## Checkpoint\n\nAnswer each of these out loud, cold, in your own words:\n\n1. Trace the full path from a `setState` call to pixels changing on screen, naming JSI, Fabric and the Shadow thread at the point each one is involved.\n2. A screen is laggy. Describe the exact first diagnostic step you'd take, and the two possible answers it gives you, before you touch any code.\n3. Explain why a TurboModule is \"lazy-loaded\" and why that matters for both startup time and for reasoning about when a native call might first incur its initialization cost.\n4. A teammate says \"Hermes makes JavaScript run faster.\" Correct the imprecision in that sentence — what does Hermes actually speed up, and what does it leave unchanged?\n\n## Why it's this way\n\nThis checkpoint is oral and cold on purpose. When an agent can produce working code on demand, your value in a design review or interview is the model in your head: the thing that lets you predict behaviour before you run anything. If you can only explain the render pipeline with notes open, you don't own the model yet, and you can't catch an agent that has it slightly wrong.\n\n## What the agent gets wrong\n\nA useful extra drill: ask an agent the checkpoint questions below, then grade its answers.\n\n- Where does it state something confidently that the React Native docs contradict?\n- Where does it describe the old Bridge as current?\n- Which answers are generic (\"use memoization\") instead of specific to the scenario?\n\nFinding the errors in a fluent answer is the same skill you use reviewing an agent's code.\n\n## Watch out\n\n- If you can only answer these by recalling the lesson's wording rather than re-deriving the reasoning, that's a sign to revisit the module, not a sign to move on anyway.\n- The goal isn't memorized definitions — it's being able to reconstruct *why* each piece exists, from the problem it solves, which is what actually holds up under follow-up questions in a real interview.",

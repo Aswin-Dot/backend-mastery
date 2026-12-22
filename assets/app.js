@@ -1,7 +1,7 @@
 /** Router, boot, and event wiring. */
 
 import { Store, hasLocalProgress, seedLocalProgress } from "./store.js";
-import { roadmapView, moduleView, settingsView, finishHint, codeLinks } from "./views.js";
+import { roadmapView, moduleView, settingsView, finishHint, codeLinks, warmupView, glossaryView } from "./views.js";
 
 const root = document.getElementById("app");
 const contentCache = new Map(); // keyed "<trackId>:<phaseId>"
@@ -111,7 +111,16 @@ async function showModule(id) {
 
   document.title = `${mod.title} — ${store.track.title}`;
   mount(moduleView(store, mod, content));
-  if (content) wireModule(mod, content);
+  if (content) {
+    wireModule(mod, content);
+    wireAids(mod, content);
+  }
+}
+
+async function showGlossary() {
+  const terms = await loadGlossary(store.track);
+  document.title = `Glossary — ${store.track.title}`;
+  mount(glossaryView(store, terms));
 }
 
 function showSettings() {
@@ -156,7 +165,7 @@ function wireModule(mod, content) {
     });
   });
 
-  root.querySelectorAll(".opt").forEach((btn) => {
+  root.querySelectorAll("#quiz .opt").forEach((btn) => {
     btn.addEventListener("click", () => {
       const qi = Number(btn.dataset.q);
       const oi = Number(btn.dataset.o);
@@ -213,6 +222,124 @@ function wireModule(mod, content) {
     store.uncomplete(mod.id);
     syncQuietly(`progress: reopened day ${mod.day} — ${mod.title}`);
     showModule(mod.id);
+  });
+}
+
+/* ── learning aids: worked example, diagram, glossary, warm-up ── */
+
+const glossaryCache = new Map(); // trackId → [{ term, aliases?, def }]
+
+async function loadGlossary(track) {
+  if (!track.glossary) return [];
+  if (!glossaryCache.has(track.id)) {
+    const data = await loadJson(track.glossary).catch(() => ({ terms: [] }));
+    glossaryCache.set(track.id, data.terms || []);
+  }
+  return glossaryCache.get(track.id);
+}
+
+function wireAids(mod, content) {
+  // Worked example: reveal one step at a time.
+  const steps = Array.from(root.querySelectorAll(".walk__step"));
+  const next = document.getElementById("walk-next");
+  const all = document.getElementById("walk-all");
+  const reveal = (count) => {
+    steps.forEach((s, i) => { s.hidden = i >= count; });
+    if (count >= steps.length) { next?.remove(); all?.remove(); }
+  };
+  next?.addEventListener("click", () => {
+    const shown = steps.filter((s) => !s.hidden).length;
+    reveal(shown + 1);
+    steps[shown]?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  });
+  all?.addEventListener("click", () => reveal(steps.length));
+
+  // Interactive diagram: each one is its own small module, loaded only when a lesson uses it.
+  const demo = document.getElementById("demo");
+  if (demo && /^[\w-]+$/.test(demo.dataset.demo)) {
+    import(`./demos/${demo.dataset.demo}.js`)
+      .then((m) => { if (demo.isConnected) { demo.innerHTML = ""; m.mount(demo); } })
+      .catch(() => { demo.innerHTML = `<p class="demo__loading">Couldn't load this diagram.</p>`; });
+  }
+
+  const lesson = document.getElementById("lesson");
+  loadGlossary(store.track).then((terms) => {
+    if (lesson?.isConnected && terms.length) annotateTerms(lesson, terms);
+  });
+
+  mountWarmup(mod).catch(() => {});
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Underline the first use of each glossary term in the lesson text and attach its definition. */
+function annotateTerms(container, terms) {
+  const entries = [];
+  for (const t of terms) for (const name of [t.term, ...(t.aliases || [])]) entries.push({ name, t });
+  entries.sort((a, b) => b.name.length - a.name.length); // longest first, so "refresh token" beats "token"
+  const used = new Set();
+  const skip = (el) => el.closest("code, pre, a, h1, h2, h3, h4, .term");
+
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+
+  for (const node of nodes) {
+    if (!node.parentElement || skip(node.parentElement)) continue;
+    let rest = node;
+    for (const { name, t } of entries) {
+      if (used.has(t.term) || !rest?.nodeValue) continue;
+      const m = new RegExp(`(^|[^\\w-])(${escapeRe(name)})(?![\\w-])`, "i").exec(rest.nodeValue);
+      if (!m) continue;
+      const start = m.index + m[1].length;
+      const hit = rest.splitText(start);
+      const after = hit.splitText(m[2].length);
+      const span = document.createElement("span");
+      span.className = "term";
+      span.tabIndex = 0;
+      span.dataset.def = t.def;
+      span.setAttribute("aria-label", `${hit.nodeValue}: ${t.def}`);
+      hit.replaceWith(span);
+      span.textContent = m[2];
+      used.add(t.term);
+      rest = after; // keep looking for other terms in the remainder of this text node
+    }
+  }
+}
+
+/** Two questions from earlier days: roughly 2 and 6 lessons back, so recall is spaced. */
+async function mountWarmup(mod) {
+  const host = document.getElementById("warmup");
+  const idx = store.core.findIndex((m) => m.id === mod.id);
+  if (!host || idx < 1) return;
+
+  const picks = [...new Set([idx - 2, idx - 6].map((i) => Math.max(0, Math.min(idx - 1, i))))];
+  const items = [];
+  for (const i of picks) {
+    const earlier = store.core[i];
+    const pack = await phaseContent(store.track, earlier.phase.id);
+    const quiz = pack.modules?.[earlier.id]?.quiz || [];
+    if (quiz.length) items.push({ mod: earlier, q: quiz[(mod.day + i) % quiz.length] });
+  }
+  if (!items.length || !host.isConnected) return;
+
+  host.innerHTML = warmupView(items);
+  host.hidden = false;
+  host.querySelectorAll(".wopt").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const { q } = items[Number(btn.dataset.w)];
+      const card = btn.closest(".q");
+      const picked = Number(btn.dataset.o);
+      card.querySelectorAll(".wopt").forEach((o) => {
+        const oi = Number(o.dataset.o);
+        o.disabled = true;
+        if (oi === q.answer) o.classList.add("opt--right");
+        else if (oi === picked) o.classList.add("opt--wrong");
+      });
+      const why = card.querySelector(".q__why");
+      why.innerHTML = `<b>${picked === q.answer ? "Correct." : "Not quite."}</b> ${escapeText(q.explain)}`;
+      why.hidden = false;
+    });
   });
 }
 
@@ -399,6 +526,7 @@ async function route() {
   const moduleMatch = rest.match(/^\/module\/([\w.-]+)$/);
   if (moduleMatch) return showModule(moduleMatch[1]);
   if (rest === "/settings") return showSettings();
+  if (rest === "/glossary") return showGlossary();
   return showRoadmap();
 }
 

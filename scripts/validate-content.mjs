@@ -7,7 +7,7 @@
 // Defaults to the Backend Mastery track. For another track pass:
 //   node scripts/validate-content.mjs --outline data/outline-mobile.json --dir data/phases-mobile
 
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -86,6 +86,38 @@ function validateFile(path) {
       if (lesson !== id) errors.push(`${where}: code.lesson must equal the module id (${id})`);
       if (project !== undefined && !/^[\w.-]+$/.test(project)) errors.push(`${where}: code.project must be a folder name`);
     }
+    // Learning aids (all optional): videos, a worked example, graded hints, an interactive diagram.
+    const str = (v) => typeof v === "string" && v.trim().length > 0;
+    const noHtml = (v, label) => { if (HTML_RE.test(v || "")) errors.push(`${where}: ${label} appears to contain raw HTML`); };
+    if (mod.videos) {
+      if (!Array.isArray(mod.videos) || !mod.videos.length) errors.push(`${where}: videos must be a non-empty array`);
+      else mod.videos.forEach((v, i) => {
+        if (!str(v.title) || !str(v.by)) errors.push(`${where}: videos[${i}] needs title and by`);
+        if (!/^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/.test(v.url || "")) errors.push(`${where}: videos[${i}].url must be https://www.youtube.com/watch?v=<id>`);
+        noHtml(v.why, `videos[${i}].why`);
+      });
+    }
+    if (mod.walkthrough) {
+      const w = mod.walkthrough;
+      if (!str(w.title) || !Array.isArray(w.steps) || w.steps.length < 2) errors.push(`${where}: walkthrough needs a title and at least 2 steps`);
+      else w.steps.forEach((st, i) => {
+        if (!str(st.title) || !str(st.body)) errors.push(`${where}: walkthrough.steps[${i}] needs title and body`);
+        noHtml(st.body, `walkthrough.steps[${i}].body`);
+      });
+      noHtml(w.intro, "walkthrough.intro");
+    }
+    if (mod.hints) {
+      if (!Array.isArray(mod.hints) || !mod.hints.length) errors.push(`${where}: hints must be a non-empty array`);
+      else mod.hints.forEach((hn, i) => {
+        if (!str(hn.todo) || !Array.isArray(hn.levels) || hn.levels.length < 1 || hn.levels.length > 3 || !hn.levels.every(str))
+          errors.push(`${where}: hints[${i}] needs a todo and 1–3 levels`);
+        else hn.levels.forEach((lvl, k) => noHtml(lvl, `hints[${i}].levels[${k}]`));
+      });
+      if (!mod.code) errors.push(`${where}: hints are for lab lessons, but this module has no code field`);
+    }
+    if (mod.demo !== undefined && !existsSync(join(root, "assets/demos", `${mod.demo}.js`)))
+      errors.push(`${where}: demo "${mod.demo}" has no assets/demos/${mod.demo}.js`);
+
     // Every module teaches the "why" and how to review an agent's version of it.
     if (typeof mod.content === "string") {
       for (const h of ["## Why it's this way", "## What the agent gets wrong"])

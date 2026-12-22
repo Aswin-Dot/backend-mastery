@@ -354,6 +354,74 @@ export function moduleView(store, mod, content) {
     </section>`
     : "";
 
+  // Learning aids: a video to watch first, a worked example to follow, an interactive
+  // diagram, and graded hints for the lab's TODOs. All optional per module.
+  const videos = content.videos || [];
+  const videosHtml = videos.length
+    ? `
+    <section class="aid aid--watch" aria-label="Watch first">
+      <div class="aid__kicker">Watch first</div>
+      <ul class="watch">
+        ${videos.map((v) => `
+          <li>
+            <a href="${escapeHtml(v.url)}" target="_blank" rel="noopener noreferrer">
+              <span class="watch__play" aria-hidden="true">▶</span>
+              <span class="watch__body"><b>${escapeHtml(v.title)}</b><small>${escapeHtml(v.by || "")}</small></span>
+            </a>
+            ${v.why ? `<p class="watch__why">${renderInlineOnly(v.why)}</p>` : ""}
+          </li>`).join("")}
+      </ul>
+    </section>`
+    : "";
+
+  const demoHtml = content.demo
+    ? `
+    <section class="aid aid--demo" aria-label="Interactive diagram">
+      <div class="aid__kicker">See it move</div>
+      <div class="demo" id="demo" data-demo="${escapeHtml(content.demo)}"><p class="demo__loading">Loading the diagram…</p></div>
+    </section>`
+    : "";
+
+  const walk = content.walkthrough;
+  const walkHtml = walk && walk.steps?.length
+    ? `
+    <section class="block walk" id="walk">
+      <div class="block__head"><span class="block__n">FOLLOW</span><h2 class="block__t">${escapeHtml(walk.title || "A worked example")}</h2></div>
+      <p class="block__hint">A small solved example, one step at a time. Type it out, don't just read it. Then do the tasks below on your own.</p>
+      ${walk.intro ? `<div class="prose">${renderMarkdown(walk.intro)}</div>` : ""}
+      <ol class="walk__steps">
+        ${walk.steps.map((st, i) => `
+          <li class="walk__step" data-step="${i}" ${i === 0 ? "" : "hidden"}>
+            <h3 class="walk__title"><span>Step ${i + 1} of ${walk.steps.length}</span>${escapeHtml(st.title)}</h3>
+            <div class="prose">${renderMarkdown(st.body)}</div>
+          </li>`).join("")}
+      </ol>
+      ${walk.steps.length > 1 ? `<div class="walk__nav">
+        <button class="btn" id="walk-next">Next step</button>
+        <button class="btn btn--ghost" id="walk-all">Show all steps</button>
+      </div>` : ""}
+    </section>`
+    : "";
+
+  const hints = content.hints || [];
+  const HINT_LABELS = ["Hint 1 · a nudge", "Hint 2 · the approach", "Hint 3 · nearly the code"];
+  const hintsHtml = hints.length
+    ? `
+    <section class="block hints">
+      <div class="block__head"><span class="block__n">STUCK?</span><h2 class="block__t">Hints, before the solution</h2></div>
+      <p class="block__hint">Open one level at a time, and try again after each. The solution branch is the last resort.</p>
+      ${hints.map((h) => `
+        <div class="hint">
+          <div class="hint__todo">${renderInlineOnly(h.todo)}</div>
+          ${h.levels.map((lvl, i) => `
+            <details class="hint__level">
+              <summary>${HINT_LABELS[i] || `Hint ${i + 1}`}</summary>
+              <div class="prose">${renderMarkdown(lvl)}</div>
+            </details>`).join("")}
+        </div>`).join("")}
+    </section>`
+    : "";
+
   const answered = (state.quizAnswers || []).filter(Number.isInteger).length;
   const tasksLeft = tasks.length - checks.filter(Boolean).length;
   // A lesson with lab code is only ready once its CI checks pass on the learner's work branch.
@@ -372,7 +440,10 @@ export function moduleView(store, mod, content) {
     <main class="wrap reader" style="--phase:${phase.color}">
       <div class="reader__top">
         <a class="backlink" href="#/${b}">← the trail</a>
-        <span class="chip">${escapeHtml(phase.days)}</span>
+        <span class="reader__topright">
+          ${store.track.glossary ? `<a class="backlink" href="#/${b}glossary">Glossary</a>` : ""}
+          <span class="chip">${escapeHtml(phase.days)}</span>
+        </span>
       </div>
       <div class="reader__head">
         <div class="reader__phase">Phase ${phase.num} · ${escapeHtml(phase.title)}</div>
@@ -386,11 +457,16 @@ export function moduleView(store, mod, content) {
         </div>
       </div>
 
+      ${videosHtml}
       ${code ? codeCard(code) : ""}
-      <article class="prose">${bodyHtml}</article>
+      <article class="prose" id="lesson">${bodyHtml}</article>
+      ${demoHtml}
+      ${walkHtml}
       ${trapHtml}
       ${drillHtml}
       ${tasksHtml}
+      ${hintsHtml}
+      <section class="block warmup" id="warmup" hidden></section>
       ${quizHtml}
       ${resourcesHtml}
 
@@ -409,6 +485,44 @@ export function moduleView(store, mod, content) {
         ${prev ? `<a href="#/${b}module/${prev.id}"><small>← Day ${prev.day}</small><span>${escapeHtml(prev.title)}</span></a>` : "<span></span>"}
         ${nextMod ? `<a href="#/${b}module/${nextMod.id}" style="text-align:right"><small>Day ${nextMod.day} →</small><span>${escapeHtml(nextMod.title)}</span></a>` : "<span></span>"}
       </nav>
+    </main>`;
+}
+
+/** Two questions from earlier days, shown before the module's own quiz. Not saved, not graded. */
+export function warmupView(items) {
+  return `
+    <div class="block__head"><span class="block__n">RECALL</span><h2 class="block__t">Warm-up from earlier days</h2></div>
+    <p class="block__hint">Two questions from lessons you've already done. They don't count toward completion; they keep old material from fading.</p>
+    <div class="quiz">
+      ${items.map((it, i) => `
+        <div class="q" data-w="${i}">
+          <p class="q__stem"><span>Day ${it.mod.day}</span>${renderInlineOnly(it.q.q)}</p>
+          <div class="q__opts">
+            ${it.q.options.map((o, oi) => `<button class="opt wopt" data-w="${i}" data-o="${oi}">
+              <span class="opt__k">${String.fromCharCode(65 + oi)}</span><span>${renderInlineOnly(o)}</span>
+            </button>`).join("")}
+          </div>
+          <p class="q__why" hidden></p>
+        </div>`).join("")}
+    </div>`;
+}
+
+/** The track's glossary: every term with its plain-words definition. */
+export function glossaryView(store, terms) {
+  const b = base(store);
+  const sorted = [...terms].sort((x, y) => x.term.localeCompare(y.term, undefined, { sensitivity: "base" }));
+  return `
+    ${masthead(store)}
+    <main class="wrap reader">
+      <div class="reader__top"><a class="backlink" href="#/${b}">← the trail</a></div>
+      <div class="reader__head">
+        <div class="reader__phase">${escapeHtml(store.track.title)}</div>
+        <h1 class="reader__title">Glossary</h1>
+        <p class="reader__sum">${sorted.length} terms in plain words. In lessons, the first use of each term is underlined: hover or tap it for the definition.</p>
+      </div>
+      <dl class="glossary">
+        ${sorted.map((t) => `<div class="glossary__row"><dt>${escapeHtml(t.term)}</dt><dd>${renderInlineOnly(t.def)}</dd></div>`).join("")}
+      </dl>
     </main>`;
 }
 

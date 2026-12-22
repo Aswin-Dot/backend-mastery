@@ -221,6 +221,20 @@
           "label": "Martin Fowler — Feature Toggles",
           "url": "https://martinfowler.com/articles/feature-toggles.html"
         }
+      ],
+      "videos": [
+        {
+          "title": "When to use over the air updates",
+          "by": "Expo",
+          "url": "https://www.youtube.com/watch?v=PMRekmaeb1o",
+          "why": "From Expo: when an over-the-air update is the right tool, beyond quick bug fixes."
+        },
+        {
+          "title": "Sending Over-the-Air (OTA) Updates with EAS Update",
+          "by": "Code with Beto",
+          "url": "https://www.youtube.com/watch?v=DWpcD6bvTRA",
+          "why": "A hands-on EAS Update setup, including runtime versions, the part that keeps OTA safe."
+        }
       ]
     },
     "m3-4": {
@@ -301,7 +315,15 @@
         "brief": "An agent added tests for the checkout total and says coverage is now 95%. Explain why these tests give almost no confidence, and what you'd test instead.",
         "code": "```ts\njest.mock('../hooks/useCart', () => ({ useCart: () => ({ items: [], total: 0 }) }));\njest.mock('../lib/pricing');\n\ntest('renders checkout', () => {\n  const tree = render(Checkout, {});\n  expect(tree.toJSON()).toMatchSnapshot();\n});\n\ntest('calculates total', () => {\n  pricing.calculateTotal.mockReturnValue(42);\n  render(Checkout, {});\n  expect(pricing.calculateTotal).toHaveBeenCalled();\n});\n\ntest('applies discount', async () => {\n  render(Checkout, {});\n  await new Promise((r) => setTimeout(r, 2000));\n  expect(screen.getByText('Total')).toBeTruthy();\n});\n```",
         "answer": "1. **`calculateTotal` is mocked, then asserted to have been called.** The real pricing logic never runs, so a wrong total still passes. Unit-test `calculateTotal` directly with real inputs: discounts, tax, rounding, empty cart.\n2. **`useCart` always returns an empty cart.** Every test runs the empty-cart path only. Mock at the network boundary (MSW) and let the real hook run with realistic data.\n3. **The snapshot asserts nothing specific.** It will be updated without being read the first time the layout changes. Assert visible behaviour instead: \"shows ₹1,180 after the 10% code\".\n4. **\"applies discount\" never applies a discount.** It doesn't enter a code or check an amount, and the 2-second sleep makes it slow and flaky. Type the code, press Apply, then `await findByText(...)` the new total.\n5. **Coverage measured the wrong thing.** Lines executed isn't behaviour verified. The real pricing code here is almost 0% tested."
-      }
+      },
+      "videos": [
+        {
+          "title": "How to run end to end tests on EAS Build",
+          "by": "Expo",
+          "url": "https://www.youtube.com/watch?v=-o-bfIRrg9U",
+          "why": "Setting up Maestro and running end-to-end tests on EAS Build."
+        }
+      ]
     }
   }
 }

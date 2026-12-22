@@ -84,6 +84,20 @@
           "label": "roadmap.sh — Backend developer roadmap",
           "url": "https://roadmap.sh/backend"
         }
+      ],
+      "videos": [
+        {
+          "title": "What happens when you type a URL into your browser?",
+          "by": "ByteByteGo",
+          "url": "https://www.youtube.com/watch?v=AlkDbnbv7dk",
+          "why": "The whole journey in a few minutes: URL parsing, DNS, TCP, the HTTP request and the response."
+        },
+        {
+          "title": "How an HTTP Request Gets Served - In Great Detail",
+          "by": "Dave's Garage",
+          "url": "https://www.youtube.com/watch?v=hWyBeEF3CqQ",
+          "why": "The same journey in much more detail. Optional; watch after the curl exercises."
+        }
       ]
     },
     "m0-2": {
@@ -172,6 +186,14 @@
         {
           "label": "roadmap.sh — API design",
           "url": "https://roadmap.sh/api-design"
+        }
+      ],
+      "videos": [
+        {
+          "title": "HTTP Crash Course & Exploration",
+          "by": "Traversy Media",
+          "url": "https://www.youtube.com/watch?v=iYM2zFP3Zn0",
+          "why": "The request/response cycle, methods, status codes and headers, shown with real requests against an Express server."
         }
       ]
     },
@@ -267,7 +289,54 @@
         "repo": "Aswin-Dot/backend-lab",
         "lesson": "m0-3",
         "project": "hello-api"
-      }
+      },
+      "walkthrough": {
+        "title": "A two-route server, from nothing",
+        "steps": [
+          {
+            "title": "The smallest Express app",
+            "body": "A different app from the lab, so you can copy the moves without copying the answer.\n\n```ts\nimport express from 'express';\n\nconst app = express();\napp.get('/time', (_req, res) => {\n  res.json({ now: new Date().toISOString() });\n});\napp.listen(4000);\n```\n\n`app.get(path, handler)` says: when a GET arrives for this path, run this function. `res.json` sets the JSON content type, turns the object into text and sends it. Test it with `curl -i localhost:4000/time` and read the status line and headers as well as the body."
+          },
+          {
+            "title": "Read values from the URL",
+            "body": "```ts\napp.get('/add/:a/:b', (req, res) => {\n  const sum = Number(req.params.a) + Number(req.params.b);\n  res.json({ sum, rounded: req.query.round === 'true' ? Math.round(sum) : sum });\n});\n```\n\n`:a` and `:b` are path params: Express fills `req.params` from the URL. Anything after `?` lands in `req.query`. Both are always strings, which is why `Number(...)` and the comparison with `'true'` are there. `curl 'localhost:4000/add/2/3.6?round=true'` returns 6."
+          },
+          {
+            "title": "Accept a JSON body",
+            "body": "```ts\napp.use(express.json());\n\napp.post('/shout', (req, res) => {\n  res.status(201).json({ shouted: String(req.body.text).toUpperCase() });\n});\n```\n\nWithout `express.json()`, `req.body` is `undefined`: Express doesn't read bodies unless told to. And it only parses when the request says `Content-Type: application/json`. `res.status(201)` sets the status before sending; 201 means \"created\"."
+          },
+          {
+            "title": "Split app from server so it can be tested",
+            "body": "```ts\n// app.ts\nexport function createApp() {\n  const app = express();\n  // routes...\n  return app;\n}\n\n// server.ts\ncreateApp().listen(4000);\n```\n\nTests import `createApp()` and send requests straight into it with Supertest, with no port and nothing to shut down. The lab is already split this way; now you know why."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`createRawServer()`",
+          "levels": [
+            "`createServer` gives your callback the raw request and response. You set the status, the headers and the body yourself.",
+            "Write the status and content type with `res.writeHead`, then send a JSON string with `res.end`. The method and path are on `req.method` and `req.url`.",
+            "`res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ ok: true, method: req.method, path: req.url }));`"
+          ]
+        },
+        {
+          "todo": "`GET /greet/:name` with `?loud=true`",
+          "levels": [
+            "The name comes from the path, the loud flag from the query string. Both arrive as strings.",
+            "Build the message from `req.params.name`. Compare `req.query.loud` with the string `'true'`, since any other value means not loud.",
+            "`const loud = req.query.loud === 'true'; const message = 'hello ' + req.params.name; res.json({ message: loud ? message.toUpperCase() : message });`"
+          ]
+        },
+        {
+          "todo": "`POST /echo`",
+          "levels": [
+            "The test expects a 201 and the body you were sent, under `youSent`.",
+            "`express.json()` is already registered, so `req.body` is the parsed object. Set the status before sending.",
+            "`app.post('/echo', (req, res) => { res.status(201).json({ youSent: req.body }); });`"
+          ]
+        }
+      ]
     },
     "m0-4": {
       "content": "## The problem\n\nA request hangs. Your app shows a spinner until the 30-second timeout fires. You check the server: the process is healthy, CPU is flat, and the log shows the request *arriving* and then nothing. No error. No stack trace. No 500. Nothing crashed. A function in the middle of the chain simply looked at the request and never passed it on, and there is no mechanism anywhere that notices.\n\nThe same week, a different flavour. A route throws. Instead of the JSON error shape your app knows how to display, the client receives an HTML page with a stack trace in it, and your app's error parser blows up trying to `JSON.parse` it. Your error handler is right there in the file and it never ran, because it was registered above the routes instead of below them.\n\nBoth of these are ordering bugs in a pipeline you have not yet learned to see.\n\n## The idea\n\nEvery request walks down a line of stations. Each station gets the request, and can do one of four things: inspect it, modify it, answer it and stop, or hand it down the line. In Express a station is a function with the signature `(req, res, next)`, and handing it down is calling `next()`.\n\nYou already know this pattern. Redux middleware: `dispatch` walks `logger → thunk → reducer`, each middleware receives the action and either calls `next(action)` or short-circuits. Express is the same design applied to HTTP requests instead of actions.\n\nTwo facts explain almost every middleware bug you will ever write:\n\n1. **The line is ordered by registration**, top to bottom in your file.\n2. **Each station either sends a response or calls `next()`. Exactly one, exactly once.**\n\nSend a response *and* call `next()` and the next station tries to write to a finished response. Do neither and the request hangs until the client gives up.\n\n## In practice\n\nA request logger. Notice it cannot log the status immediately — it has to wait for the response to finish.\n\n```ts\nimport type { Request, Response, NextFunction } from \"express\";\n\nexport function requestLog(req: Request, res: Response, next: NextFunction) {\n  const startedAt = Date.now();\n  res.on(\"finish\", () => {\n    logger.info({\n      method: req.method,\n      path: req.path,\n      status: res.statusCode,\n      ms: Date.now() - startedAt,\n    });\n  });\n  next();\n}\n```\n\nAuth. This one short-circuits, which is the whole point of it:\n\n```ts\nexport function requireAuth(req: Request, res: Response, next: NextFunction) {\n  const header = req.header(\"authorization\");\n  if (!header?.startsWith(\"Bearer \")) {\n    return res.status(401).json({ error: \"missing_bearer_token\" });\n  }\n\n  const user = verifyToken(header.slice(\"Bearer \".length));\n  if (!user) {\n    return res.status(401).json({ error: \"invalid_token\" });\n  }\n\n  req.user = user; // everything downstream can now rely on this\n  next();\n}\n```\n\nThose two `return` keywords are not style. Without them, execution falls through to `next()` and you both answer the request and pass it on — a response already sent, plus a route handler running against a dead `res`.\n\n`req.user` needs a type, and the answer is not `any`. Express's `Request` is an interface, so you extend it:\n\n```ts\ndeclare global {\n  namespace Express {\n    interface Request {\n      user?: { id: string; role: \"user\" | \"admin\" };\n    }\n  }\n}\n```\n\nThe error handler. Express identifies it by **arity** — four parameters instead of three — which is why the unused ones must still be declared:\n\n```ts\nimport type { ErrorRequestHandler } from \"express\";\n\nexport const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {\n  const status = err instanceof HttpError ? err.status : 500;\n  if (status >= 500) logger.error({ err }, \"unhandled_error\");\n  res.status(status).json({\n    error: status >= 500 ? \"internal_error\" : err.message,\n  });\n};\n```\n\nNever send `err.stack` to a client. It tells an attacker your file paths, your dependency versions, and often your query shapes.\n\nNow assemble the line. This order is not arbitrary — read the comments as rules:\n\n```ts\nconst app = express();\n\napp.use(helmet());                        // security headers on every response\napp.use(cors({ origin: allowedOrigins })); // before routes, so preflights are answered\napp.use(express.json());                  // before anything that reads req.body\napp.use(requestLog);                      // early, so it times everything below\n\napp.use(\"/health\", healthRouter);          // public on purpose\napp.use(\"/api/notes\", requireAuth, notesRouter); // auth guards this whole subtree\n\napp.use(notFound);                        // nothing above matched\napp.use(errorHandler);                    // LAST. always last.\n```\n\n`requireAuth` mounted next to the router is the important line: every route inside `notesRouter` is protected by construction, not by each handler remembering. Protection you can forget is not protection.\n\nA word on CORS, since it confuses people who come from mobile. CORS is a set of response headers that tell a *browser* which origins are allowed to read a response. It is enforced by the browser, not the server. Your app and `curl` ignore it completely. Adding `cors()` will never fix a native networking bug.\n\nThe last trap is version-specific and catches everyone. In Express 4, a rejected promise inside an `async` handler does **not** reach your error handler — it becomes an unhandled rejection and the client hangs. Express 5 forwards it. Until you are sure which you are on, catch and forward by hand:\n\n```ts\napp.get(\"/notes/:id\", async (req, res, next) => {\n  try {\n    res.json(await getNote(req.params.id));\n  } catch (err: unknown) {\n    next(err); // passing an argument jumps straight to the error handler\n  }\n});\n```\n\n## In your world\n\nEvery one of your five projects gets the same spine: helmet, cors, JSON parsing, request logging, auth on the protected routers, a 404 handler, and the error handler last. task-manager-api's Supabase JWT middleware is `requireAuth` above with real token verification instead of a stub, and it lands on day 11.\n\nYour work backend runs the identical pipeline in Hono's vocabulary: an auth middleware mounted on route groups, a role middleware layered after it, and — the one worth staring at — a middleware that attaches a request-scoped database handle to the request context. That is the same move as `req.user`: enrich the request once, and everything downstream reads it from there. It is also why handlers must use the injected handle rather than importing a database pool directly. The middleware is what makes the request's identity travel with it, and a handler that reaches around the pipeline for its own connection quietly drops the caller's identity on the floor.\n\n## Why it's this way\n\nThe middleware pipeline is the chain-of-responsibility pattern: each step does one job and decides whether to pass the request on. It exists so cross-cutting concerns (logging, auth, parsing, error handling) are written once instead of in every route. Order matters because each step sees only what the steps before it produced: auth can't check a user before the body and headers are parsed, and an error handler only catches errors from steps registered before it.\n\n## What the agent gets wrong\n\n- **Order bugs.** Error handlers registered before routes, or auth added after the routes it should protect. Read the registration order top to bottom.\n- **Forgotten `next()`** in a custom middleware: the request hangs forever.\n- **Auth applied per route by hand** instead of once at the router, so one new route ships unprotected.\n- **Leaky error handlers** that return stack traces to the client in production.\n\n## Watch out\n\n- A middleware that forgets `next()` hangs forever with zero output anywhere. Run today's trap so you recognise the silence.\n- An error handler registered above the routes never fires. Errors below it have nowhere to go.\n- `next()` continues the line; `next(err)` skips everything remaining and jumps to the error handler. Passing a value is a control-flow decision.\n- Ordering pairs that always matter: body parsing before anything reading `req.body`, CORS before routes, auth before the routes it protects, error handler dead last.",
@@ -364,7 +433,71 @@
         "repo": "Aswin-Dot/backend-lab",
         "lesson": "m0-4",
         "project": "hello-api"
-      }
+      },
+      "demo": "middleware",
+      "walkthrough": {
+        "title": "Two middlewares and why their order matters",
+        "steps": [
+          {
+            "title": "A middleware is a function with next()",
+            "body": "```ts\nfunction timing(req, res, next) {\n  const start = Date.now();\n  res.on('finish', () => console.log(req.method, req.path, res.statusCode, Date.now() - start, 'ms'));\n  next();\n}\napp.use(timing);\n```\n\nEvery request passes through it. It does its bit and calls `next()` to hand the request on. The log line is written on `finish`, when the response is done, because that's the first moment the status code is known."
+          },
+          {
+            "title": "A middleware that can stop the request",
+            "body": "```ts\nfunction requireApiKey(req, res, next) {\n  if (req.header('x-api-key') !== 'demo-key') {\n    res.status(403).json({ error: 'bad_api_key' });\n    return;                       // answered: do NOT call next()\n  }\n  next();\n}\n```\n\nA middleware has exactly two valid endings: send a response, or call `next()`. Doing both crashes with \"headers already sent\". Doing neither leaves the client waiting forever. The `return` is what keeps the 403 branch from falling through."
+          },
+          {
+            "title": "Protect a group of routes at once",
+            "body": "```ts\nconst admin = express.Router();\nadmin.get('/stats', (_req, res) => res.json({ users: 12 }));\nadmin.get('/flags', (_req, res) => res.json({ beta: true }));\n\napp.use('/admin', requireApiKey, admin);\n```\n\nThe key check runs for everything under `/admin`, including routes someone adds next month. Nobody has to remember to add it per route. Check it: `/admin/stats` without the header returns 403, with it returns the stats."
+          },
+          {
+            "title": "Catch-alls go last",
+            "body": "```ts\napp.use((_req, res) => res.status(404).json({ error: 'not_found' }));\n\napp.use((err, _req, res, _next) => {\n  console.error(err);\n  res.status(500).json({ error: 'internal_error' });\n});\n```\n\nThe 404 handler only runs if nothing above answered. The error handler has four parameters, which is how Express recognises it, and it only catches errors from things registered before it. Move it above the routes and send a failing request: you get Express's default error page instead. Try the same experiment in the diagram above."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`requestLog(logger)`",
+          "levels": [
+            "The log line needs the status code, which doesn't exist yet when the request arrives.",
+            "Record the start time, subscribe to the response's `finish` event, call `next()` straight away. Inside the event handler, log one object.",
+            "`const startedAt = Date.now(); res.on('finish', () => { logger.info({ method: req.method, path: req.path, status: res.statusCode, ms: Date.now() - startedAt }, 'request'); }); next();`"
+          ]
+        },
+        {
+          "todo": "`requireAuth`",
+          "levels": [
+            "Three outcomes: no bearer header, a token that doesn't verify, or a user. Only the last one calls `next()`.",
+            "Read the `authorization` header. If it doesn't start with `Bearer `, answer 401 and return. Pass the rest to `verifyToken`; `null` means 401 `invalid_token`. Otherwise set `req.user`.",
+            "`const header = req.header('authorization'); if (!header?.startsWith('Bearer ')) { res.status(401).json({ error: 'missing_bearer_token' }); return; } const user = verifyToken(header.slice(7)); if (!user) { res.status(401).json({ error: 'invalid_token' }); return; } req.user = user; next();`"
+          ]
+        },
+        {
+          "todo": "Typing `req.user`",
+          "levels": [
+            "TypeScript doesn't know requests have a `user`. You have to tell it, without using `any`.",
+            "Create `src/types/express.d.ts` and extend Express's `Request` interface inside `declare global { namespace Express { ... } }`.",
+            "The file imports the `User` type, declares `interface Request { user?: User; }` inside `namespace Express` inside `declare global`, and ends with `export {};` so it counts as a module."
+          ]
+        },
+        {
+          "todo": "`errorHandler(logger)` and the order in `createApp`",
+          "levels": [
+            "An `HttpError` knows its status. Anything else is a 500, and its message must not reach the client.",
+            "Four parameters: `(err, req, res, next)`. Compute the status, log only 5xx at error level, answer with JSON. Register `notFound` after all routes and `errorHandler` after that.",
+            "`const status = err instanceof HttpError ? err.status : 500; if (status >= 500) logger.error({ err: { message: err?.message, stack: err?.stack } }, 'unhandled_error'); res.status(status).json({ error: status >= 500 ? 'internal_error' : err.message });`"
+          ]
+        }
+      ],
+      "videos": [
+        {
+          "title": "Express JS - What the Heck is Middleware",
+          "by": "Steve Griffith - Prof3ssorSt3v3",
+          "url": "https://www.youtube.com/watch?v=MIr1oxQ3pao",
+          "why": "What middleware is and how next() passes a request down the chain."
+        }
+      ]
     },
     "m0-5": {
       "content": "## The problem\n\nThree pages, three different nights, one root cause.\n\nA client sends `{ \"title\": null }` because a text input was cleared and your app spread an undefined into the payload. Your handler calls `title.trim()`. TypeError, 500, alert fires. The user sees \"something went wrong\" and cannot create a task, and the truth — his request was invalid — was known at the very first line of your code and nobody said it out loud.\n\nA deploy goes out to a new environment with `DATABASE_URL` missing. The process boots. `/health` returns 200. The container is marked healthy and the deploy is green. Twenty minutes later, after you closed your laptop, the first request that touches the database 500s, and it keeps 500ing until someone wakes up.\n\nAnd when you finally get on the machine to investigate, the logs are four thousand lines of `console.log(\"here\", data)` with no timestamps, no request ids, no severity, interleaved from three processes, and no way to search for the one request the user complained about.\n\n## The idea\n\nOne habit, three applications: **validate at the boundary, then trust your own code.**\n\nEverything from outside the process is `unknown` until proven otherwise — request bodies, query strings, headers, environment variables, webhook payloads, third-party responses. Draw a wall at the edge, check things once as they cross, and inside the wall your types are actually true.\n\nThe analogy is the door of a venue. ID is checked once, at the entrance, by someone whose whole job is checking. No bartender inside re-checks. If you let unverified people in, every bartender has to be suspicious of everyone forever, and their suspicion will never be as thorough as the door.\n\nSkip the wall and you get defensive code everywhere: `if (!title) return`, `title?.trim() ?? \"\"`, `Number(limit) || 20`. Each one is an apology for not having checked, and collectively they still miss the case that pages you.\n\n## In practice\n\n**Zod for request bodies.** One schema, and the type comes free:\n\n```ts\nimport { z } from \"zod\";\n\nexport const createNoteSchema = z.object({\n  title: z.string().min(1).max(200),\n  body: z.string().max(10_000).default(\"\"),\n  tags: z.array(z.string().min(1)).max(10).optional(),\n});\n\nexport type CreateNoteInput = z.infer<\n  typeof createNoteSchema\n>;\n```\n\n`z.infer` is the point of the whole exercise. The runtime check and the compile-time type are the same declaration, so they cannot drift apart. Two parallel definitions always drift; one definition cannot.\n\nA middleware that applies any schema:\n\n```ts\nimport type { RequestHandler } from \"express\";\nimport type { ZodType, ZodTypeDef } from \"zod\";\n\nexport const validateBody =\n  <TBody,>(schema: ZodType<TBody, ZodTypeDef, unknown>): RequestHandler =>\n  (req, res, next) => {\n    const parsed = schema.safeParse(req.body);\n    if (!parsed.success) {\n      return res.status(400).json({\n        error: \"validation_failed\",\n        issues: parsed.error.issues.map((issue) => ({\n          path: issue.path.join(\".\"),\n          message: issue.message,\n        })),\n      });\n    }\n    req.body = parsed.data; // typed, coerced, defaults applied\n    next();\n  };\n```\n\nThree decisions in there worth defending. **`safeParse`, not `parse`** — a bad body is a 400, and `parse` throws, which without special handling becomes a 500 and blames you for the caller's mistake. **Return the issues** — future-you, debugging the app against this API, needs to know *which* field. **Map the issues yourself** rather than dumping `parsed.error` — the raw error is a library's internal shape, and shipping it makes your public contract depend on your zod version.\n\nQuery strings need coercion, because everything arriving in a URL is a string:\n\n```ts\nexport const listNotesQuery = z.object({\n  limit: z.coerce.number().int().min(1).max(100).default(20),\n  cursor: z.string().optional(),\n  includeDone: z.coerce.boolean().default(false),\n});\n```\n\nThat is the real fix for yesterday's `Number(req.query.limit)` returning `NaN`. The `.max(100)` also quietly closes a denial-of-service door: without it, someone requests a million rows.\n\n**Environment validation at startup.** This file runs before anything else:\n\n```ts\nimport { z } from \"zod\";\n\nconst envSchema = z.object({\n  NODE_ENV: z.enum([\"development\", \"test\", \"production\"]).default(\"development\"),\n  PORT: z.coerce.number().int().default(3000),\n  DATABASE_URL: z.string().url(),\n  JWT_SECRET: z.string().min(32),\n  LOG_LEVEL: z.enum([\"debug\", \"info\", \"warn\", \"error\"]).default(\"info\"),\n});\n\nconst parsed = envSchema.safeParse(process.env);\nif (!parsed.success) {\n  process.stderr.write(\n    `invalid environment:\\n${JSON.stringify(parsed.error.flatten().fieldErrors, null, 2)}\\n`,\n  );\n  process.exit(1);\n}\n\nexport const env = parsed.data;\n```\n\nImport `env` everywhere. Never touch `process.env` again outside this file. Two payoffs: `process.env.PORT` is `string | undefined` at every use site, while `env.PORT` is a `number`, once. And crashing on boot is a *feature*. A deploy that dies immediately and loudly gets rolled back in two minutes by a pipeline. A deploy that dies on request four hundred pages a human.\n\n**Structured logging with pino.**\n\n```ts\nimport pino from \"pino\";\nimport { env } from \"./env\";\n\nexport const logger = pino({\n  level: env.LOG_LEVEL,\n  redact: [\"req.headers.authorization\", \"*.password\", \"*.token\"],\n  ...(env.NODE_ENV === \"development\" ? { transport: { target: \"pino-pretty\" } } : {}),\n});\n\nlogger.info({ userId, noteId }, \"note_created\");\n```\n\nObject first, message second. Levels mean something: `debug` is local noise, `info` is a business event worth counting, `warn` is something recovered from, `error` needs a human. Setting `LOG_LEVEL=info` in production then silences debug without touching code.\n\nWhy not `console.log`? Three reasons, in order of how much they will cost you. It has no levels, so you cannot turn it down. It emits prose, and prose cannot be filtered, aggregated, or alerted on — `{\"level\":50,\"msg\":\"note_create_failed\",\"noteId\":\"a1\"}` is a query, `here undefined` is not. And when stdout is a pipe or a file, as it is in every container, `console.log` writes **synchronously** and blocks the event loop, so under load your logging becomes your bottleneck.\n\nLast piece, and the one that makes logs usable: give every request an id.\n\n```ts\nimport { randomUUID } from \"node:crypto\";\n\napp.use((req, res, next) => {\n  const requestId = req.header(\"x-request-id\") ?? randomUUID();\n  req.log = logger.child({ requestId });\n  res.setHeader(\"x-request-id\", requestId);\n  next();\n});\n```\n\nUse `req.log` inside handlers instead of the root logger and every line from one request shares an id, across every service it touches. Echo that header into your app's error toast and a user's screenshot becomes a database query.\n\n## In your world\n\nAll five practice projects begin with the same three files: `env.ts`, `logger.ts`, `validate.ts`. Write them once today, well, and you are copying a known-good foundation four more times instead of relearning it.\n\nYour work backend does the same three things in its own idiom. Route schemas validate the request *and* generate the API description your mobile app is built against, so a schema there is simultaneously the check and the documentation — one more reason the schema is the single source of truth rather than a duplicate of the type. Env validation matters even more on that team than on your practice projects, because merging to main *is* the production deploy: a missing variable caught at boot fails the deploy, and the same variable caught at request time is an incident with users in it.\n\n## Why it's this way\n\nThese three habits exist because the boundary is where untrusted input enters and where production differs from your laptop. TypeScript types vanish at runtime, so a client can send anything; Zod checks the shape when the data actually arrives. Env validation exists because a missing variable otherwise surfaces hours later as a strange error deep inside a request. Structured logs exist because in production you search logs with queries, not by scrolling.\n\n## What the agent gets wrong\n\n- **Trusting types.** Agents annotate `req.body as CreateTaskInput` and move on, which validates nothing.\n- **`process.env.X!`** scattered through code instead of one validated config object at startup.\n- **`console.log` debugging left in**, or logs that include tokens, passwords and full request bodies.\n- **Validation on the happy path only.** Schemas that accept extra fields, empty strings or huge payloads.\n\n## Watch out\n\n- `schema.parse()` inside a route throws, and an unhandled ZodError becomes a 500 for what is really a 400. Either use `safeParse` at the boundary or teach your error handler about ZodError. Pick one; do not do both halfway.\n- Validating the body and ignoring params, query, and headers. All four are equally attacker-controlled.\n- `.optional()`, `.nullable()`, and `.default()` are three different contracts. Your app will feel the difference between a missing key, a null, and a zero.\n- Logging whole request bodies from auth routes puts passwords and tokens in your log store forever, including in whatever third-party service ships them. Redact by key, at the logger, not at each call site.",
@@ -465,7 +598,62 @@
         "repo": "Aswin-Dot/backend-lab",
         "lesson": "m0-5",
         "project": "hello-api"
-      }
+      },
+      "walkthrough": {
+        "title": "Validating a sign-up request at the door",
+        "steps": [
+          {
+            "title": "Describe the shape once",
+            "body": "A different body from the lab: a sign-up form.\n\n```ts\nimport { z } from 'zod';\n\nconst signupSchema = z.object({\n  email: z.string().email(),\n  age: z.coerce.number().int().min(13),\n  newsletter: z.boolean().default(false),\n});\n```\n\nOne declaration gives you a runtime check and, through `z.infer`, a TypeScript type derived from it, so the two can't drift apart. `z.coerce.number()` turns the string \"21\" into the number 21; `.default(false)` fills in a missing field."
+          },
+          {
+            "title": "Check with safeParse, not a type cast",
+            "body": "```ts\napp.post('/signup', (req, res) => {\n  const parsed = signupSchema.safeParse(req.body);\n  if (!parsed.success) {\n    res.status(400).json({\n      error: 'validation_failed',\n      issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),\n    });\n    return;\n  }\n  const signup = parsed.data;     // checked, typed, defaults applied\n  res.status(201).json(signup);\n});\n```\n\n`req.body as Signup` would check nothing: types vanish at runtime. `safeParse` returns a result instead of throwing, so a bad request becomes the caller's 400, not your 500."
+          },
+          {
+            "title": "Send bad input on purpose",
+            "body": "```bash\ncurl -s -X POST localhost:4000/signup -H 'Content-Type: application/json' -d '{\"email\":\"nope\",\"age\":9}'\n```\n\nYou get a 400 listing both problems by field name. Now send a valid body with an extra field `\"isAdmin\": true` and look at the response: the extra field is gone. Zod keeps only what the schema names, which closes off a whole class of \"client sets a field it shouldn't\" bugs."
+          },
+          {
+            "title": "Validate the environment the same way",
+            "body": "```ts\nconst env = z.object({\n  PORT: z.coerce.number().default(3000),\n  DATABASE_URL: z.string().url(),\n}).safeParse(process.env);\n\nif (!env.success) {\n  process.stderr.write('invalid environment: ' + JSON.stringify(env.error.flatten().fieldErrors) + '\\n');\n  process.exit(1);\n}\n```\n\nEnvironment variables are input too. Checking them once at startup means a missing variable stops the deploy immediately with a clear message, instead of failing on some request hours later. The lab asks for both halves: bodies and env."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "`env.ts`",
+          "levels": [
+            "Every field is a string (or missing) in `process.env`. The schema both validates and converts.",
+            "Use `z.enum` for `NODE_ENV` and `LOG_LEVEL` with defaults, `z.coerce.number()` for `PORT`, `z.string().url()` for `DATABASE_URL`, `z.string().min(32)` for `JWT_SECRET`. `parseEnv` is `envSchema.safeParse(source)`.",
+            "For `env`: `const parsed = parseEnv(process.env); if (!parsed.success) { process.stderr.write('invalid environment:\\n' + JSON.stringify(parsed.error.flatten().fieldErrors, null, 2) + '\\n'); process.exit(1); } export const env = parsed.data;` (wrap it in a function so TypeScript narrows the type)."
+          ]
+        },
+        {
+          "todo": "`createLogger` on pino",
+          "levels": [
+            "pino takes an options object and, optionally, a destination to write to. The tests pass a destination and read what was written.",
+            "Options: `level`, and `redact` with the paths to hide. If a `destination` is given, pass it as pino's second argument. Use the `pino-pretty` transport only when `pretty` is true.",
+            "`redact: ['req.headers.authorization', 'password', 'token', '*.password', '*.token']`. Then `if (destination) return pino(options, destination); if (pretty) return pino({ ...options, transport: { target: 'pino-pretty' } }); return pino(options);`"
+          ]
+        },
+        {
+          "todo": "`validateBody` / `validateQuery`",
+          "levels": [
+            "Each returns a middleware. On failure it answers 400 itself; on success it stores the parsed data and calls `next()`.",
+            "Use `schema.safeParse`. Map `error.issues` to `{ path, message }` with `path.join('.')`. For the body, replace `req.body`. For the query, store in `res.locals.query`, because Express 5 makes `req.query` read-only.",
+            "`const parsed = schema.safeParse(req.body); if (!parsed.success) { res.status(400).json({ error: 'validation_failed', issues: parsed.error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })) }); return; } req.body = parsed.data; next();`"
+          ]
+        },
+        {
+          "todo": "`requestId` and logging through `req.log`",
+          "levels": [
+            "Every log line from one request should carry the same id, and the caller should get that id back.",
+            "Take the incoming `x-request-id` header or make one with `randomUUID()`. Set `req.log = logger.child({ requestId })` and the response header. Add `log: Logger` to the `Request` type. Then use `req.log` in `requestLog` and `errorHandler`, and register `requestId` first.",
+            "`const id = req.header('x-request-id') ?? randomUUID(); req.log = logger.child({ requestId: id }); res.setHeader('x-request-id', id); next();` (the reference also rejects ids that don't match a safe pattern)."
+          ]
+        }
+      ]
     },
     "m0-7": {
       "content": "## The problem\n\nAn endpoint starts as eight lines. Six months later it is two hundred: reading the body, checking permissions, filtering a list, formatting dates, calling a third party, and answering, all inside one route callback. Then a second endpoint needs the same rule — \"only notes that are not deleted\" — and someone copies the filter across. Then a third. Then search ships, and the bug report arrives: search returns deleted notes.\n\nThree places knew the rule. One of them forgot. And nobody can write a test for the rule, because the rule does not exist as a thing you can call. It exists as three identical lines in three files, which is the same as not existing.\n\nSecond story, same day. A user deletes a note, then asks a week later what it said because it matters to a dispute. The row is gone. Worse: the comments table still holds two rows pointing at that note id, and the screen that joins them renders a blank card nobody can explain. Deletion took ten milliseconds and destroyed information you did not know you were storing.\n\n## The idea\n\nThree jobs, so three layers.\n\n- **Route** — the HTTP job. Read the request, validate it, call one service function, translate the result into a status code. Knows about `req` and `res`. Knows nothing about how notes are stored.\n- **Service** — the rules job. What a note is, who may touch it, what \"deleted\" means. Knows nothing about HTTP: no `req`, no `res`, no status codes.\n- **Data** — the storage job. Today an array inside a module. On day 11, a Postgres table. The service should not notice the difference.\n\nYou already do this in your app. A screen component renders props. A hook or store holds the rules. An API client does the fetching. You would not put a business rule and a network call inside a button's `onPress`. **The route is the `onPress`.**\n\nHere is the test for whether you got it right: *could you call your service from a CLI script or a background worker, with no HTTP anywhere in the process?* If yes, the layers are clean. If the answer involves faking a request object, they are not.\n\n**Soft delete** is the second idea. Deleting means writing `deletedAt = now`, not removing the row. That one column buys three things: an audit trail (who deleted what, when, and what it said), an undo that is a one-line update, and referential integrity — comments, attachments, and analytics rows pointing at that id keep resolving. The cost is that every read must remember to filter, which is precisely why the filter lives in exactly one place.\n\n## In practice\n\n**The store** owns the data and nothing else touches it.\n\n```ts\n// src/notes/notes.store.ts\nexport interface Note {\n  id: string;\n  title: string;\n  body: string;\n  createdAt: string;\n  deletedAt: string | null;\n}\n\n// deliberately not exported: the array is an implementation detail\nlet notes: readonly Note[] = [];\n\nexport function insert(note: Note): Note {\n  notes = [...notes, note];\n  return note;\n}\n\nexport function findAll(includeDeleted = false): readonly Note[] {\n  return includeDeleted ? notes : notes.filter((note) => note.deletedAt === null);\n}\n\nexport function findById(id: string): Note | undefined {\n  return notes.find((note) => note.id === id);\n}\n\nexport function setDeletedAt(id: string, at: string): Note | undefined {\n  const found = notes.find((note) => note.id === id);\n  if (!found) return undefined;\n  const updated: Note = { ...found, deletedAt: at };\n  notes = notes.map((note) => (note.id === id ? updated : note));\n  return updated;\n}\n```\n\nThe `let` is intentional and so is the `readonly`: the *reference* changes, the arrays never mutate. `notes` is not exported, so no other file can reach past these functions — which is the entire reason swapping in Postgres on day 11 will be a one-file change.\n\n**The service** holds the rules, and returns outcomes instead of throwing them.\n\n```ts\n// src/notes/notes.service.ts\nimport { randomUUID } from \"node:crypto\";\nimport * as store from \"./notes.store\";\nimport type { Note } from \"./notes.store\";\nimport type { CreateNoteInput } from \"./notes.schema\";\n\nexport type NoteResult =\n  | { ok: true; data: Note }\n  | { ok: false; reason: \"not_found\" };\n\nexport function createNote(input: CreateNoteInput): Note {\n  return store.insert({\n    id: randomUUID(),\n    title: input.title,\n    body: input.body,\n    createdAt: new Date().toISOString(),\n    deletedAt: null,\n  });\n}\n\nexport function listNotes(): readonly Note[] {\n  return store.findAll(); // deleted notes are excluded here, once, for everyone\n}\n\nexport function getNote(id: string): NoteResult {\n  const note = store.findById(id);\n  if (!note || note.deletedAt !== null) return { ok: false, reason: \"not_found\" };\n  return { ok: true, data: note };\n}\n\nexport function deleteNote(id: string): NoteResult {\n  const existing = getNote(id);\n  if (!existing.ok) return existing; // already deleted, or never existed\n  const updated = store.setDeletedAt(id, new Date().toISOString());\n  return updated ? { ok: true, data: updated } : { ok: false, reason: \"not_found\" };\n}\n```\n\nTwo things to notice. A soft-deleted note is **not found** — the row exists, the *resource* does not — and that judgement lives here, not in a route. And \"missing\" is a return value, not an exception. A 404 is an ordinary outcome of a GET, not an emergency; exceptions are for things you did not plan for. The `ok` discriminant is what lets the caller narrow the type safely, which is the pattern side quest 1 generalises.\n\n**The route** is thin enough to read in one glance.\n\n```ts\n// src/notes/notes.routes.ts\nimport { Router } from \"express\";\nimport { validateBody } from \"../middleware/validate\";\nimport { createNoteSchema } from \"./notes.schema\";\nimport * as service from \"./notes.service\";\n\nexport const notesRouter = Router();\n\nnotesRouter.post(\"/\", validateBody(createNoteSchema), (req, res) => {\n  const note = service.createNote(req.body);\n  res.status(201).location(`/notes/${note.id}`).json(note);\n});\n\nnotesRouter.get(\"/\", (_req, res) => {\n  res.json({ data: service.listNotes() });\n});\n\nnotesRouter.get(\"/:id\", (req, res) => {\n  const result = service.getNote(req.params.id);\n  if (!result.ok) return res.status(404).json({ error: \"note_not_found\" });\n  res.json(result.data);\n});\n\nnotesRouter.delete(\"/:id\", (req, res) => {\n  const result = service.deleteNote(req.params.id);\n  if (!result.ok) return res.status(404).json({ error: \"note_not_found\" });\n  res.status(204).send();\n});\n```\n\nGrep this file for `deletedAt`. It is not there, and that absence is the deliverable. The route knows there is such a thing as \"not found\"; it does not know *why* something might be missing. When you add \"notes hidden by moderation\" in three months, you change the service and every route keeps working.\n\nThe delete returns 204 with no body, because there is nothing to say. Returning 200 with the deleted note is also defensible. Doing one on some endpoints and the other elsewhere is not.\n\n## In your world\n\nThis skeleton is the next four weeks. Every one of your five practice projects is `routes/`, `services/`, schemas, and a data layer that migrates from an array to supabase-js to hand-written SQL without the services caring. When you get to task-manager-api on day 11, you are filling in this shape, not learning a new one.\n\nYour work backend enforces exactly this and will reject a PR that does not: routes validate and delegate, services are plain exported functions that take the database handle as their first argument, and no business logic lives in a route. Soft delete is there too — content tables carry a deleted marker rather than losing rows, because a hard delete would orphan comments, reactions, and notification rows, and would destroy the record needed to answer a moderation question a week later. When you read that code in phase 6 and see `deletedAt` filters inside services rather than routes, you will already know what it is protecting.\n\n## Why it's this way\n\nLayering (route → service → data) separates the three reasons code changes: HTTP details, business rules and storage. Keeping them apart means you can test business rules without HTTP, swap a query without touching a route, and find things by asking \"which kind of change is this?\" Soft delete exists because data deleted by mistake, or needed for audit, is otherwise gone; honest 404s exist so clients can tell \"doesn't exist\" from \"something broke\".\n\n## What the agent gets wrong\n\n- **Fat routes.** Generated handlers put SQL, validation and business rules in one function. Ask for the layers explicitly.\n- **Leaky layers.** Services that take `req` and `res`, or return HTTP status codes.\n- **Soft delete forgotten in reads.** `deleted_at` is added, but list and get queries don't filter on it.\n- **404 vs 500 confusion.** \"Not found\" thrown as a generic error and returned as 500.\n\n## Watch out\n\n- A route that touches the store directly is the first line of the two-hundred-line handler, and the first copy of a filter that will end up scattered across four endpoints.\n- A service that accepts `req` or returns a status code is a route with a misleading filename. HTTP stops at the boundary.\n- Returning the whole stored object straight from a route leaks internal fields — `deletedAt` today, a password hash later. A response shape is a decision, not a side effect of your storage. And `any` anywhere in this chain silences exactly the mismatch layering exists to catch.\n- Soft delete is not free. Every future query carries the filter, unique constraints need care (a deleted user's email still occupies it), and rows accumulate. Those are the tradeoffs you accept in exchange for being able to answer questions about the past.\n\n## Checkpoint\n\nAnswer these out loud, from memory, with the editor closed. If you narrate and it comes out vague, that vagueness is the gap.\n\n1. Walk the path of `POST /notes` from the moment the bytes arrive to the moment the response leaves, naming every file it touches and what each one is responsible for.\n2. Why does `GET /notes/:id` call a service instead of filtering the array inline in the route? Name two concrete things that break within a week of skipping the service.\n3. A client sends `{ \"title\": \"\" }` and gets a 400 with a Zod issue saying the title is too short. Name one good fix and one bad fix, and explain what makes the bad one bad.\n4. Why does DELETE set a flag instead of removing the row? Give one specific question you can answer after a soft delete that you cannot answer after a hard delete.\n5. A teammate writes `const input = req.body as any` to silence a type error and the build goes green. What did you lose, and where will it fail instead?\n6. Next week the array becomes a Postgres table. Which files change, which must not, and is there anything in your current code that breaks that promise?",
@@ -563,7 +751,54 @@
         "repo": "Aswin-Dot/backend-lab",
         "lesson": "m0-7",
         "project": "hello-api"
-      }
+      },
+      "walkthrough": {
+        "title": "One feature in three layers",
+        "steps": [
+          {
+            "title": "Start with everything in the route",
+            "body": "A different feature from the lab: a to-do list where finished items are hidden.\n\n```ts\nconst todos = [];\napp.get('/todos', (_req, res) => {\n  res.json(todos.filter((t) => !t.doneAt));\n});\napp.post('/todos/:id/done', (req, res) => {\n  const todo = todos.find((t) => t.id === req.params.id);\n  if (!todo) return res.status(404).json({ error: 'todo_not_found' });\n  todo.doneAt = new Date().toISOString();\n  res.status(204).send();\n});\n```\n\nIt works. But the rule \"done items are hidden\" lives inside a route, the data is a loose array anything can change, and swapping the array for a database means editing every handler."
+          },
+          {
+            "title": "Pull the data into a store",
+            "body": "```ts\n// todos.store.ts\nlet todos = [];\nexport const findAll = () => todos;\nexport const findById = (id) => todos.find((t) => t.id === id);\nexport function setDoneAt(id, at) {\n  todos = todos.map((t) => (t.id === id ? { ...t, doneAt: at } : t));\n  return findById(id);\n}\n```\n\nThe array isn't exported. The only way to touch the data is through these functions, so replacing the array with Postgres later changes this one file."
+          },
+          {
+            "title": "Put the rules in a service",
+            "body": "```ts\n// todos.service.ts\nimport * as store from './todos.store';\n\nexport const listOpen = () => store.findAll().filter((t) => !t.doneAt);\n\nexport function complete(id) {\n  const todo = store.findById(id);\n  if (!todo || todo.doneAt) return { ok: false, reason: 'not_found' };\n  return { ok: true, data: store.setDoneAt(id, new Date().toISOString()) };\n}\n```\n\n\"Hidden when done\" and \"can't complete twice\" are business rules, and now they have one home. Missing is a normal outcome, so it's returned as a value, not thrown."
+          },
+          {
+            "title": "Leave the route with only HTTP",
+            "body": "```ts\n// todos.routes.ts\nrouter.get('/', (_req, res) => res.json({ data: service.listOpen() }));\nrouter.post('/:id/done', (req, res) => {\n  const result = service.complete(req.params.id);\n  if (!result.ok) return res.status(404).json({ error: 'todo_not_found' });\n  res.status(204).send();\n});\n```\n\nThe route translates: URL in, service call, status code out. It never mentions `doneAt`. Test the boundary the way the lab asks you to: change the store's array to a `Map` and check that this file and the service didn't need editing."
+          }
+        ]
+      },
+      "hints": [
+        {
+          "todo": "The notes store",
+          "levels": [
+            "Keep the array private to the module and never mutate it: replace it on each write.",
+            "`insert` builds a new array with the note added. `findAll` filters out notes with a `deletedAt` unless asked. `setDeletedAt` maps over the array and replaces the matching note with a copy.",
+            "`let notes = []; export function insert(note) { notes = [...notes, note]; return note; }` and `findAll(includeDeleted = false) { return includeDeleted ? notes : notes.filter((n) => n.deletedAt === null); }`."
+          ]
+        },
+        {
+          "todo": "The notes service",
+          "levels": [
+            "The service decides what \"not found\" means. A soft-deleted note counts as not found.",
+            "`getNote` returns `{ ok: false, reason: 'not_found' }` when the note is missing or has a `deletedAt`, otherwise `{ ok: true, data }`. `deleteNote` calls `getNote` first, so deleting twice is also not found.",
+            "`createNote(input)` inserts `{ id: randomUUID(), title: input.title, body: input.body, createdAt: new Date().toISOString(), deletedAt: null }`. `deleteNote(id)`: `const existing = getNote(id); if (!existing.ok) return existing; return { ok: true, data: store.setDeletedAt(id, new Date().toISOString()) };`"
+          ]
+        },
+        {
+          "todo": "The notes routes",
+          "levels": [
+            "Four routes, each a few lines: read the request, call the service, map the result to a status.",
+            "POST uses `validateBody(createNoteSchema)` and answers 201 with a `Location` header. GET by id and DELETE answer 404 with `note_not_found` when the result isn't ok. DELETE answers 204 with no body.",
+            "`notesRouter.post('/', validateBody(createNoteSchema), (req, res) => { const note = service.createNote(req.body); res.status(201).location(req.baseUrl + '/' + note.id).json(note); });` and for delete: `if (!result.ok) { res.status(404).json({ error: 'note_not_found' }); return; } res.status(204).send();`"
+          ]
+        }
+      ]
     },
     "sq-1": {
       "content": "## The problem\n\nIn your app, a wrong type shows up in half a second. The label renders `undefined`, the list is empty, a red box appears. The compiler catches some of it and a visible UI catches the rest, so loose typing is survivable.\n\nA service has neither. It returns `{ user: undefined }`, the route serialises it, the key silently vanishes from the JSON, and nobody notices until a client crashes on a missing field — or a nightly job writes nulls for a week. On the backend the type system is most of the feedback loop you get before production.\n\n## The idea\n\nYou do not need more TypeScript. You need four specific things at the places where RN habits leak: unknown errors, result shapes, generic helpers, and literal types.\n\n## In practice\n\n`unknown` in catch, which you will write daily:\n\n```ts\ntry {\n  await chargeCard(orderId);\n} catch (err: unknown) {\n  if (err instanceof PaymentDeclined) return { ok: false, reason: \"declined\" } as const;\n  if (err instanceof Error) logger.error({ msg: err.message }, \"charge_failed\");\n  throw err; // never swallow what you did not recognise\n}\n```\n\nWith `catch (err: any)` you get to write `err.response.data.message`, which throws a TypeError *inside your error handler* — a crash while handling a crash, at the worst possible moment.\n\nDiscriminated unions for results, which is yesterday's `NoteResult` made reusable:\n\n```ts\nexport type Result<TData, TReason extends string> =\n  | { ok: true; data: TData }\n  | { ok: false; reason: TReason };\n\nfunction toStatus(result: Result<Note, \"not_found\" | \"forbidden\">): number {\n  if (result.ok) return 200;\n  return result.reason === \"forbidden\" ? 403 : 404; // reason is narrowed to two literals\n}\n```\n\nAdd a third reason and every caller that does not handle it stops compiling. That is the failure signal a screen would have given you for free.\n\nGenerics on helpers, so type information survives the boundary:\n\n```ts\nexport function groupBy<TItem, TKey extends string>(\n  items: readonly TItem[],\n  keyOf: (item: TItem) => TKey,\n): Record<TKey, readonly TItem[]> {\n  // ...\n}\n```\n\nWithout the type parameters this returns `any` and every caller inherits the blindness — the same reason day 5's `validateBody` is generic.\n\n`as const` for lists that are also types:\n\n```ts\nexport const ROLES = [\"user\", \"moderator\", \"admin\"] as const;\nexport type Role = (typeof ROLES)[number]; // \"user\" | \"moderator\" | \"admin\"\n```\n\nOne list, used by the runtime check and the type. Without `as const` it is `string[]` and `Role` collapses to `string`.\n\nAnd `interface` for object shapes: better errors, and it merges — which is exactly how you typed `req.user` on day 4. Keep `type` for unions, intersections, and mapped types.\n\n## In your world\n\nThe result union is your notes service. The generic validator is day 5. Role literals return in RBAC on day 25. `unknown` catches are every job handler you will write, where a swallowed error either retries forever or fails silently, and no screen will ever tell you.\n\n## Why it's this way\n\nTypeScript's stricter features exist because backend code handles input you didn't write. `unknown` forces you to check data before using it. Discriminated unions let the compiler prove you handled every case of a result or event. Generics let one helper stay type-safe across many shapes. In React Native you can often lean on inferred component types; on a server, the data arrives untyped and the types must be earned.\n\n## What the agent gets wrong\n\n- **`any` and `as` everywhere.** Agents silence type errors with casts instead of narrowing. Search the diff for ` as ` and `any`.\n- **Non-null assertions (`!`)** that hide real missing-data cases.\n- **Over-engineered generics** that make simple functions unreadable.\n- **Unchecked `JSON.parse` results** typed as a specific shape.\n\n## Watch out\n\n- `value as SomeType` is not validation. It is a promise to the compiler that you might be breaking. Zod is validation.\n- A non-null `!` on a database lookup is the assertion most likely to page you.\n- `Partial` on an update input makes every field optional, including the ones your rules require.\n- `unknown` is only useful if you narrow it. `unknown` plus an immediate cast is `any` wearing a costume.",

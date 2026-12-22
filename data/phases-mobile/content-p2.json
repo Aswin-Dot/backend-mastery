@@ -72,6 +72,14 @@
           "label": "Expo Location — background location",
           "url": "https://docs.expo.dev/versions/latest/sdk/location/"
         }
+      ],
+      "videos": [
+        {
+          "title": "Introduction to Native Modules in React Native: Expo Modules vs Turbo Modules vs Nitro Modules",
+          "by": "Code with Beto",
+          "url": "https://www.youtube.com/watch?v=Y5fa0LRGHmI",
+          "why": "The options side by side: Turbo Modules, Nitro Modules and the Expo Modules API. Watch for when each is the right choice."
+        }
       ]
     },
     "m2-2": {
@@ -148,6 +156,20 @@
           "label": "React Native New Architecture working group",
           "url": "https://github.com/reactwg/react-native-new-architecture"
         }
+      ],
+      "videos": [
+        {
+          "title": "React Native Turbo Modules Explained (New Architecture Deep Dive)",
+          "by": "Akshat Paul",
+          "url": "https://www.youtube.com/watch?v=t4WRHDBf9ZQ",
+          "why": "How Turbo Modules replace the Bridge, with the spec and Codegen steps you'll do by hand in this lesson."
+        },
+        {
+          "title": "Build a Native Module from Scratch with Expo Modules API",
+          "by": "Code with Beto",
+          "url": "https://www.youtube.com/watch?v=eLo6llIwI2g",
+          "why": "The same job with the Expo Modules API: a small native module built from scratch. A good fallback if the raw TurboModule setup fights you."
+        }
       ]
     },
     "m2-3": {
@@ -221,6 +243,20 @@
         {
           "label": "Android — Notification channels",
           "url": "https://developer.android.com/develop/ui/views/notifications/channels"
+        }
+      ],
+      "videos": [
+        {
+          "title": "Setup Push Notifications in your Expo App",
+          "by": "Dan's React Native Lab",
+          "url": "https://www.youtube.com/watch?v=V-hois8dgM4",
+          "why": "Setting up Expo push notifications on the app side, including the token."
+        },
+        {
+          "title": "Learn to Send Expo Push Notifications From A Server",
+          "by": "Dan's React Native Lab",
+          "url": "https://www.youtube.com/watch?v=qXZSqPGiWT0",
+          "why": "The other half: storing tokens and sending pushes from a server."
         }
       ]
     },
@@ -302,7 +338,15 @@
         "brief": "An agent wrote this auth client. QA reports random logouts when the app resumes, and security flagged it in review. Find at least four issues.",
         "code": "```ts\nconst API_KEY = 'sk_live_9f2c...';   // payments provider key, needed for checkout\n\nexport async function authedFetch(url, opts = {}) {\n  const token = await AsyncStorage.getItem('accessToken');\n  console.log('request', url, token);\n  let res = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + token, 'X-Api-Key': API_KEY } });\n\n  if (res.status === 401) {\n    const refresh = await AsyncStorage.getItem('refreshToken');\n    const r = await fetch(BASE + '/auth/refresh', { method: 'POST', body: JSON.stringify({ refresh }) });\n    const { accessToken } = await r.json();\n    await AsyncStorage.setItem('accessToken', accessToken);\n    res = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + accessToken } });\n  }\n  return res;\n}\n```",
         "answer": "1. **A live secret key in the app.** Anyone can extract `sk_live_...` from the bundle. Payment secrets must stay on your server; the app calls your backend.\n2. **Tokens in AsyncStorage.** Plain-text storage. Use `expo-secure-store` (Keychain/Keystore).\n3. **Logging the token.** `console.log` prints credentials to device logs and crash breadcrumbs. Strip logs in release and never log auth values.\n4. **No shared refresh: the random logouts.** When the app resumes, several requests 401 at once and each one refreshes. With rotation, every refresh after the first uses a retired token and the server revokes the session. Share one in-flight refresh promise.\n5. **The new refresh token is thrown away.** With rotation the response contains a new refresh token; only the access token is saved, so the next refresh fails.\n6. **No handling when refresh fails.** If `/auth/refresh` returns 401, `r.json()` has no token and the app stores `undefined`. Clear tokens and send the user to login.\n7. **The retry drops the API key header** that the first request sent, so behaviour differs between first try and retry."
-      }
+      },
+      "videos": [
+        {
+          "title": "JWT Authentication with Access Tokens & Refresh Tokens - Node.js",
+          "by": "TomDoesTech",
+          "url": "https://www.youtube.com/watch?v=XYjOteYbCMo",
+          "why": "Access tokens, the problem with fully stateless auth, and how refresh tokens fix it. Watch for revocation."
+        }
+      ]
     }
   }
 }
