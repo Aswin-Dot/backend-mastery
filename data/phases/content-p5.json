@@ -77,7 +77,32 @@
           "label": "roadmap.sh — backend track",
           "url": "https://roadmap.sh/backend"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Port one endpoint to Hono, Drizzle and Bun",
+        "steps": [
+          {
+            "title": "The route",
+            "body": "Express:\n\n```ts\nrouter.get('/notes/:id', requireAuth, async (req, res) => {\n  res.json(await notes.get(req.user.id, req.params.id));\n});\n```\n\nHono:\n\n```ts\napp.get('/notes/:id', requireAuth, async (c) => {\n  return c.json(await notes.get(c.get('user').id, c.req.param('id')));\n});\n```\n\nOne context object `c` replaces `req` and `res`, and you **return** the response instead of calling a method on `res`. Forgetting the `return` is the classic first mistake."
+          },
+          {
+            "title": "The middleware",
+            "body": "```ts\nconst requireAuth = async (c, next) => {\n  const user = await verify(c.req.header('authorization'));\n  if (!user) return c.json({ error: { code: 'unauthorized' } }, 401);\n  c.set('user', user);\n  await next();\n};\n```\n\nSame pipeline idea as Express. Values for later handlers go on the context with `c.set`, and `next` is awaited."
+          },
+          {
+            "title": "The query",
+            "body": "```ts\nconst rows = await db\n  .select()\n  .from(notesTable)\n  .where(and(eq(notesTable.userId, userId), eq(notesTable.archived, false)))\n  .orderBy(desc(notesTable.createdAt))\n  .limit(20);\n```\n\nDrizzle reads like SQL written in TypeScript, and column names are checked by the compiler. Say the SQL it produces out loud: select from notes where user_id and archived, order by created_at desc, limit 20. If you can't, look at the query log until you can."
+          },
+          {
+            "title": "The test runner",
+            "body": "```ts\nimport { test, expect } from 'bun:test';\n\ntest('returns 401 without a token', async () => {\n  const res = await app.request('/notes/1');\n  expect(res.status).toBe(401);\n});\n```\n\n`app.request` calls the app directly with no server listening. Run it with `bun test`. The assertions are the ones you know; the speed is what changes."
+          },
+          {
+            "title": "What did not change",
+            "body": "Validate at the boundary, keep routes thin, scope every query by the caller, never trust the client. A new framework changes spelling, not those rules. Port them first and the rest is lookup."
+          }
+        ]
+      }
     },
     "m5-2": {
       "content": "## The problem\n\nA new engineer joins, clones the repo, and starts reading `src/` in alphabetical order. Config, then database, then jobs. Four days later they can recite the folder names and still cannot tell you what happens when the app asks for a feed. Fifty files read, zero requests traced.\n\nThe second version of this failure is faster and more embarrassing. You clone, immediately change something, run the test suite, and three tests fail. Now you have no idea whether you broke them. You spend the evening debugging a test that was already red before you arrived.\n\n## The idea\n\nTwo habits fix both.\n\n**Establish a green baseline before you touch anything.** Install, start the local database, replay the migrations, then run lint, type-check and the tests. Write the result down, failures included. From that moment on, a failure is a fact about the repo rather than a mystery about you.\n\n**Then follow exactly one request, all the way through.** Not one file — one request. Pick the simplest authenticated GET you can find and walk it: process entry, router, route definition, the middleware that ran, the service function, the database query, the response schema, the JSON on the wire.\n\nAnalogy: this is how you would reverse-engineer an unfamiliar screen in a React Native app you did not write. You do not read `components/` alphabetically. You find the navigator entry, find the screen, and follow one tap through the handler into the hook into the API call. Backends have the same spine, and it is easier, because the entry point is a URL you can type.\n\n## In practice\n\nThe baseline, in order:\n\n```bash\nbun install\nbun run supabase:start    # local Postgres and auth, in Docker\nbun run migration:reset   # replay every migration onto a fresh database\nbun run lint\nbun run type-check\nbun test\n```\n\nThe test suite is integration-heavy — it wants a real Postgres, not mocks. Skip the local database step and dozens of tests fail for one boring reason, which you will misread as a broken repo.\n\nThe API is also only one of three processes. `bun run dev` gives you HTTP and sockets and nothing else. Background work — notifications, media processing, feed scoring — lives in separate worker processes you start yourself:\n\n```bash\nbun run dev           # API\nbun run worker        # general background jobs\nbun run worker:feed   # feed jobs, a separate queue instance\n```\n\nTest a feature that ends with \"and then a notification arrives\" while only the API runs, and the notification never arrives and nothing tells you why. Learn that on day 31, not during your first real ticket.\n\nThen the trace. Change nothing, print nothing, just read and take notes:\n\n1. Find the process entry file and see how the framework app gets attached to a port.\n2. Open `src/routes/index.ts` — the barrel where every route module is mounted. That file is your map of the HTTP surface.\n3. Pick one route module and find one route definition: method, path, request schema, response schema, middleware list.\n4. Find the service function it calls. Look hard at the first parameter: a database handle, passed in, not imported.\n5. Read the query and map each call back to the SQL it produces.\n6. Compare the object the service returns against the declared response schema, field by field.\n\nNow write ten sentences describing that chain in your own words. Sentences, not bullets copied out of the files. If one comes out vague — \"then the service does its thing\" — that is precisely the link you did not understand. Go back to it.\n\n## In your world\n\nRead the repo's architecture document end to end, then read its known-traps section twice. That section is the accumulated cost of other people's ruined afternoons: which docs are stale, where two versions of a subsystem coexist, which mistakes fail loudly and which fail in silence. A repo that ships a traps list is doing you a favour. The ones without a list have the same traps, undocumented.\n\nYou already own the mental model this codebase implements. Your Notes API had route to service to data. Your Task Manager had auth middleware, versioned migrations and row-level security. The work backend is that, with more domains, three processes instead of one, and stricter conventions. So as you trace your first route, name each stage out loud in the vocabulary you already have: this is the bouncer, this is the service, this is the shape contract. Most of what feels like ignorance is a labelling problem.\n\n## Why it's this way\n\nReading a codebase is a different skill from writing one, and with agents writing more code it's becoming the more important one. An architecture doc exists because the code shows *what* and rarely *why*. Hand-tracing one route end to end builds the map that every later change depends on: where validation happens, where auth is applied, which database handle is used, what shape goes back to the app.\n\n## What the agent gets wrong\n\nAgents are very useful for orientation, with limits:\n\n- **Confident summaries of code they haven't read.** Ask an agent to explain a route and check every claim against the file and line it cites.\n- **Missing the unwritten rules.** Agents can't see team conventions that live only in people's heads or review comments.\n- **Generic explanations.** \"This uses dependency injection\" instead of \"this route uses the request-scoped database handle because...\".\n- Use the agent to *find* things (where is X used?), then trace and explain them yourself.\n\n## Watch out\n\n- Do not fix the failing test on day one. Note it and ask. It may be a known flake or a missing local dependency, and \"the new person rewrote our test\" is a bad first impression.\n- When the README, the architecture doc and the code disagree, trust the code, then the architecture doc, then the README. READMEs rot first because no CI job checks them.\n- Do not read the whole docs folder. Read the architecture map, read what your current task touches, stop. A big docs folder always has mixed freshness.\n- Resist grepping for a symptom before you can trace a request. Search is a scalpel and you do not have the anatomy yet.\n- Record the auth story for the route you trace: which middleware guarded it, and what the handler would have done if that middleware had not run.",
@@ -159,6 +184,31 @@
         "brief": "A new teammate used an agent for their first feature on a Hono + Drizzle codebase with RLS, two database handles, two job queues and append-only migrations. The tests pass. Review the summary and find what you'd block.",
         "code": "```text\nPR: \"Show mutual connections on profiles\"\n\n- routes/profile.ts: added mutualConnections to GET /profiles/:id response,\n  renamed `connectionCount` to `connectionsCount` for consistency\n- services/profile.ts: query uses adminDb (the request db returned empty rows)\n- db/migrations/0042_connections.sql: edited to add an index (0042 is already applied)\n- jobs/recompute.ts: enqueues recomputeMutuals on the notifications queue\n  (the analytics queue wasn't imported in this file)\n- tests: one test, logged in as the profile owner, checks the field exists\n```",
         "answer": "1. **`adminDb` bypasses RLS.** \"The request db returned empty rows\" means the RLS policy doesn't allow this read yet. Switching to the privileged handle exposes data across users. Fix or add the policy and keep the request-scoped handle.\n2. **Editing an applied migration.** Environments that already ran 0042 never get the index, while fresh databases do, so schemas diverge. Add a new migration (0043).\n3. **Renaming a response field** breaks every app version already installed that reads `connectionCount`. Add the new field, keep the old one, and remove it only after old versions are gone.\n4. **Wrong queue.** Enqueueing on a queue whose workers don't handle `recomputeMutuals` means the job silently never runs. Use the queue that owns that job type.\n5. **The test can't catch any of this.** One test as the owner passes with or without RLS. Add a test as a different user, and contract tests for the response schema.\n6. **The \"consistency\" rename** is scope creep. Keep the PR to one change."
+      },
+      "walkthrough": {
+        "title": "Find your way around a codebase you did not write",
+        "steps": [
+          {
+            "title": "Get it running before reading it",
+            "body": "Install, start the local database, run migrations, then lint, typecheck and test. Write down anything that fails **before** you change a line.\n\nLater, when something breaks, you'll know whether it was already broken."
+          },
+          {
+            "title": "Read the map",
+            "body": "Look for an architecture document, the README, and agent instruction files. Skim for two things: where requests enter, and the list of known traps. Rewrite each trap as one line in your own notes."
+          },
+          {
+            "title": "Follow one request all the way through",
+            "body": "Pick a simple authenticated GET and trace it by hand:\n\n1. Where the process starts and the app is created.\n2. Where routes are registered.\n3. The route definition for this path.\n4. The middleware that runs before it (auth, validation).\n5. The handler.\n6. The service it calls.\n7. The query that reaches the database.\n\nOpen each file. Don't guess from names."
+          },
+          {
+            "title": "Write it in your own words",
+            "body": "Ten sentences, nothing pasted: \"A request to X arrives at…, is checked by…, then…\". Where you can't write the sentence, you've found what you don't understand yet.\n\nKeep these notes private to you. They describe a private codebase and don't belong in a public repo."
+          },
+          {
+            "title": "Trace a second one faster",
+            "body": "Now trace a POST. It should take a third of the time, and the differences from the GET (validation of a body, a transaction, a job enqueued) are the next things worth learning."
+          }
+        ]
       }
     },
     "m5-3": {
@@ -249,6 +299,31 @@
       "trap": {
         "title": "Swap the pool for five minutes",
         "content": "Do this on your **local** database only. Never against a shared dev database and obviously never against production. You are deliberately creating a data leak; keep it on your machine and revert it the same hour.\n\n1. Seed two users locally, each with a few rows in a table that has an own-rows-only policy.\n2. Call a route that lists your own rows, authenticated as user A. Count them. That is your baseline.\n3. In that route, replace the context-injected handle with the privileged pool imported directly from `src/db/pools.ts`. Change nothing else — same query, same service, same response schema.\n4. Call the route again as user A.\n\nYou are now looking at user B's rows in a response to user A, with a 200 status, valid JSON, a clean log line, and a passing test suite. Sit with that for a second and ask the real question: how would anyone have found this? Not from monitoring. Not from types. Not from tests. Only from a human reading the diff.\n\n5. Revert the change. Then write the test you wish had existed: authenticate as B, request A's row by id, assert an empty result.\n6. Finally, grep the routes directory and the request-path services for direct imports from the pools module. Take any hit to your mentor and ask them to walk you through it — a codebase this size usually has at least one, and understanding why it is there and whether it is safe teaches you more than the trap did."
+      },
+      "walkthrough": {
+        "title": "Two doors into the same database",
+        "steps": [
+          {
+            "title": "Why there are two",
+            "body": "A common pattern with row-level security: the application keeps two ways to reach Postgres.\n\n- An **admin** connection that bypasses RLS. Used by migrations, background jobs and system tasks.\n- A **request-scoped** connection that runs as the calling user, so policies apply.\n\nSame database, completely different powers."
+          },
+          {
+            "title": "How the request-scoped one knows the user",
+            "body": "At the start of each request's transaction, middleware tells Postgres who is calling, typically by setting the role and the token's claims for that transaction only. Policies that call a \"current user id\" function then read that value.\n\nFind that line in whatever codebase you're in. Everything about tenant safety hangs on it running for every request."
+          },
+          {
+            "title": "What goes wrong",
+            "body": "A service imports the admin connection directly because it was the first thing autocomplete offered. Every test still passes: the query returns rows, as expected.\n\nBut in production it returns **every user's** rows, because no policy applied. Nothing errors. This is why it's a trap: the wrong connection gives more data, not a failure."
+          },
+          {
+            "title": "The test that catches it",
+            "body": "Create two users. As user B, request user A's row by its id. Assert the result is empty.\n\nThen add a positive control: as user A, the same request returns the row. Without the control, a test that returns nothing for everyone would pass too."
+          },
+          {
+            "title": "The rule to carry",
+            "body": "Code on the request path receives its database handle as a parameter and never imports one. Then the only way to get the admin connection is to ask for it by name, which stands out in review.\n\nTry the trap only on a local database."
+          }
+        ]
       }
     },
     "m5-4": {
@@ -339,6 +414,31 @@
       "trap": {
         "title": "Two ways to lose a job in silence",
         "content": "Run each mode deliberately, once, locally. Ten minutes each, and you will never lose an hour to this class of bug again.\n\n**Mode 1 — right job name, wrong instance.**\n\n1. Start the API and the general worker. Enqueue a job you can observe (one that writes a row or logs a line). Confirm it runs.\n2. Change one thing: send the same job name through the feed instance instead.\n3. Call the endpoint again. Write down three observations — what the HTTP response was (a 200), what appeared in the worker output (nothing), and what appeared in any error log (nothing).\n4. Query the job tables in both schemas and find your row waiting in the queue that no worker watches.\n\n**Mode 2 — right instance, no consumer.**\n\n1. Revert to the correct instance. Stop the worker process entirely.\n2. Enqueue five jobs. The API keeps answering 200s. From the caller's point of view nothing is wrong.\n3. Query the job table and watch the rows accumulate, unclaimed.\n4. Now start the worker and watch all five fire within seconds of each other. That burst is the production incident in miniature: an outage nobody noticed, ended by a restart nobody sequenced.\n\nFinish by writing one sentence per mode: what signal would have told you sooner? Those two sentences are the logging and alerting you should add to your own projects tonight."
+      },
+      "walkthrough": {
+        "title": "A job that returns 200 and never runs",
+        "steps": [
+          {
+            "title": "The setup",
+            "body": "An application has two queues, say one for quick jobs and one for heavy ones, each with its own workers and its own list of job names it knows how to handle."
+          },
+          {
+            "title": "Mistake one: right name, wrong queue",
+            "body": "Code adds the job `send-receipt` to the heavy queue. The worker that handles `send-receipt` listens on the quick queue.\n\nThe HTTP request returns 200, because adding a job succeeded. The job sits in a queue where no worker recognises its name. No error appears anywhere near the code that caused it."
+          },
+          {
+            "title": "Mistake two: right queue, no worker",
+            "body": "The job goes to the correct queue, but the worker process isn't running (it crashed, or was never started locally).\n\nAgain the request returns 200. Jobs pile up. When the worker starts, the whole backlog runs at once, which can mean a burst of emails or a spike of database load."
+          },
+          {
+            "title": "How to see it",
+            "body": "For any queue you should be able to answer three questions quickly: how many jobs are waiting, how old is the oldest one, and when did a job last complete?\n\n\"Oldest waiting job is 40 minutes old\" tells you something is wrong long before a user reports a missing email."
+          },
+          {
+            "title": "How to prevent it",
+            "body": "Keep job names and their queue in one module, and add jobs through a helper that takes the name and picks the queue. Then a job can't be sent to the wrong place by typing. Alert on the age of the oldest waiting job, not on error counts: this failure produces no errors."
+          }
+        ]
       }
     },
     "m5-5": {
@@ -429,6 +529,31 @@
       "trap": {
         "title": "Edit an applied migration and watch two databases diverge",
         "content": "Do this in a throwaway sandbox: two local databases, nothing shared, nothing that matters.\n\n1. Create database A and database B, both empty. Apply the existing migration history to A only. Leave B untouched for now.\n2. Write one new migration that adds a column typed `varchar(50)`. Apply it to A. Confirm A has the column and that A's migration ledger lists the filename.\n3. Insert a row into A with a 60-character value for that column. It fails. Good — remember that error.\n4. Now edit that same migration file: change `varchar(50)` to `text`. Do not create a new file.\n5. Apply the full history to B from scratch.\n6. Compare the two schemas. A has `varchar(50)`. B has `text`. Both databases report being fully up to date. Both ledgers list the identical filename.\n7. Insert the same 60-character value into B. It succeeds. You now have two databases that disagree about what is legal, with no record of why.\n8. Ask each database which *version* of that file it ran. Neither can tell you. No hash, no diff, no warning. That silence is the entire lesson.\n\nThen do it properly: restore the file to `varchar(50)`, generate a second migration that alters the column type, and apply the history to both. Compare again — identical schemas, and a history that explains itself to the next person who reads it."
+      },
+      "walkthrough": {
+        "title": "Add a column when the schema lives in two places",
+        "steps": [
+          {
+            "title": "Know the two sides",
+            "body": "With an ORM that has a schema file, the shape of a table is written twice: in the TypeScript schema the code compiles against, and in the SQL migrations that actually change the database.\n\nThey agree only as long as people keep them in step."
+          },
+          {
+            "title": "Change both, in order",
+            "body": "1. Add the column to the schema file.\n2. Generate the migration with the project's tooling. Don't write the file name by hand: the tool's timestamp or sequence number is what orders migrations.\n3. Read the generated SQL. Tools sometimes produce a drop-and-recreate where you meant a rename.\n4. Apply it locally and run the tests."
+          },
+          {
+            "title": "Never edit a migration that has shipped",
+            "body": "A migration that ran in production is history. If you edit it, production keeps the old result, fresh databases get the new one, and the two now differ with no record.\n\nTo fix a mistake, write a new migration that corrects it. That is what append-only means."
+          },
+          {
+            "title": "See the divergence happen",
+            "body": "On two throwaway local databases: run the migrations on the first, edit an old migration, then run everything on the second. Compare the two schemas. They differ, and no tool warned you.\n\nHaving seen it once, you'll catch it in review."
+          },
+          {
+            "title": "Remember what the ORM does not know",
+            "body": "Row-level security policies, triggers and some indexes exist only in SQL. The schema file can look complete while a new table has no policies at all. For any table holding user data, read the migration, not just the schema."
+          }
+        ]
       }
     },
     "m5-6": {
@@ -519,6 +644,31 @@
       "trap": {
         "title": "The silent rename",
         "content": "You need a consumer that is not the backend. A debug build of the app pointed at your local server is ideal; a saved curl command or a five-line script that prints one field is a fine stand-in. The only requirement is that it lives outside the repo and does not get updated when you edit the schema.\n\n1. Pick a local endpoint returning an object with a field your consumer reads. Run the consumer. Note the value it prints.\n2. Rename that field in the response schema and in the service that populates it. Do it properly and completely, the way you would in a real PR.\n3. Run `bun run lint`, `bun run type-check` and the test suite. All green. Notice how confident that feels — that feeling is the bug.\n4. Run the consumer again, unchanged. It prints undefined, or a blank, or crashes on a null.\n5. Now do it additively: restore the old field alongside the new one, populate both from the same value, and add a comment stating the condition under which the old one gets removed.\n6. Run the consumer again without touching it. It works. Point it at the new field as well. That also works. This is the only state a deploy is allowed to be in.\n\nFinish by writing the two-line PR description you would want to read as the mobile lead: what changed, and which app versions are affected."
+      },
+      "walkthrough": {
+        "title": "Rename a field without breaking the app that reads it",
+        "steps": [
+          {
+            "title": "Find every reader",
+            "body": "An endpoint returns `avatar`. You want it to be `avatar_url`.\n\nSearch the backend, then search the mobile repo, then any other consumer (admin tools, scripts, webhooks). A search of one repo that finds nothing proves very little: the consumer that breaks is usually somewhere else."
+          },
+          {
+            "title": "See the silent failure",
+            "body": "Rename it on the backend only. The backend's types and tests pass, because they were updated together.\n\nThe installed app reads `avatar`, gets `undefined`, and shows blank circles. No crash, no error in your logs. Users see it first."
+          },
+          {
+            "title": "Add, do not rename",
+            "body": "1. Return both `avatar` and `avatar_url` with the same value.\n2. Ship an app version that reads `avatar_url`.\n3. Mark `avatar` as deprecated in the contract, with the date and reason.\n4. Remove it when old app versions are a small enough share."
+          },
+          {
+            "title": "Use numbers for step 4",
+            "body": "Look at active users by app version. \"8% of active users are on versions that still read `avatar`\" is a fact a team can decide on.\n\nPut that sentence in the pull request that removes the field. It turns \"is it safe?\" into a decision someone made on purpose."
+          },
+          {
+            "title": "Let the contract catch it next time",
+            "body": "If the response shape is declared once (a schema the route validates against) and the app's types are generated from it or tested against it, a rename fails a check instead of reaching users."
+          }
+        ]
       }
     },
     "m5-7": {
@@ -611,6 +761,31 @@
       "trap": {
         "title": "The thing that looked unused",
         "content": "Before your cleanup PR deletes anything, run this on something you are *sure* is dead.\n\n1. Pick a symbol, helper, or response field you believe nothing uses. Write down your confidence out of ten. Commit to the number.\n2. `git grep` it across the whole repo — not just `src/`. Include tests, scripts, seed files and docs.\n3. Check for indirect references: a string in a config map, a job name constant, a key inside a response schema, an entry in the route barrel. Nothing about those shows up in a naive import search.\n4. Search the mobile repo for the same string. This is the step people skip and the one that catches real breakage — a field the backend considers internal can be the exact thing a shipped screen reads.\n5. If it is still dead, delete it, and state in the PR description exactly how you checked.\n\nDo this once and you will find at least one obviously-unused thing that was not. That is the point: you are calibrating your own confidence. The check costs two minutes; the alternative is a revert that has already shipped to production."
+      },
+      "walkthrough": {
+        "title": "A first pull request that is easy to approve",
+        "steps": [
+          {
+            "title": "Choose something small and clearly right",
+            "body": "For a first change in a new codebase, pick a convention fix: one stray `console.log` replaced with the project's logger, in one file.\n\nYou're showing that you know the workflow and can be trusted with it. Save the ambitious change for the second PR."
+          },
+          {
+            "title": "Branch from where the team branches",
+            "body": "Check which branch is the integration branch and start there. Name the branch and write the commit message the way recent merged PRs do. Matching local habits costs nothing and removes a round of review comments."
+          },
+          {
+            "title": "Before deleting anything, prove it is unused",
+            "body": "Search for the name in the backend. Search the mobile app. Check for dynamic use (strings built at runtime, job names, config). Check whether it's part of a public response.\n\nWrite in the PR what you searched and where. \"Searched both repos, no references\" is a claim a reviewer can verify."
+          },
+          {
+            "title": "Describe the change for a reviewer in a hurry",
+            "body": "Four short parts: what changed, why, how you tested it, and how to undo it. Run lint, typecheck and tests before you push, and say that you did."
+          },
+          {
+            "title": "Finish it",
+            "body": "Answer every review comment, even with \"done\". After merging, check the change is actually on the integration branch. Then start PR 2 while the workflow is fresh."
+          }
+        ]
       }
     },
     "sq-8": {

@@ -61,6 +61,15 @@ Each one follows the same shape, because the shape is the pedagogy:
 
 Then a task checklist, a quiz with explanations, and links to the real documentation.
 
+Around that core, each module can carry learning aids:
+
+- **Watch first** — one or two short videos that explain the idea, each with a note on what to watch for.
+- **Follow along** — a worked example on a different, smaller problem, revealed one step at a time.
+- **See it move** — an interactive diagram on lessons where a picture beats a paragraph (threads and frames, the middleware pipeline, the offline outbox, index vs scan).
+- **Stuck?** — on lab lessons, three levels of hint per TODO: a nudge, the approach, then nearly the code.
+- **Warm-up** — before each quiz, two questions from earlier lessons. They aren't scored; recalling old material is what makes it stick.
+- **Glossary** — the first use of a term in a lesson is underlined with its definition, and every track has a glossary page.
+
 Some modules add a **deliberate trap**: build the naive version, break it on purpose, and see the failure mode with your own eyes. Enqueue a job on the wrong queue and watch it silently never run. Rename a response field and watch the mobile client get `undefined` with nothing in the logs. The traps are the curriculum; the working version is just the vehicle.
 
 Phase-ending modules are **checkpoints** — a handful of questions to answer out loud, cold, with no notes. "Point at any line and tell me what breaks if I delete it" is the standard.

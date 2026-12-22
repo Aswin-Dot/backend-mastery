@@ -108,7 +108,32 @@
           "url": "https://www.youtube.com/watch?v=b0HMimUb4f0",
           "why": "Images, containers, ports and environment variables, hands-on. Enough Docker for this lesson and the next."
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Put a small API in a container",
+        "steps": [
+          {
+            "title": "Write the image in two stages",
+            "body": "```dockerfile\nFROM node:22-slim AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build\n\nFROM node:22-slim\nWORKDIR /app\nENV NODE_ENV=production\nCOPY package*.json ./\nRUN npm ci --omit=dev\nCOPY --from=build /app/dist ./dist\nUSER node\nCMD [\"node\", \"dist/server.js\"]\n```\n\nThe first stage has the compiler and dev dependencies. The second starts clean and copies in only the built code, so the final image is smaller and contains nothing it doesn't need to run."
+          },
+          {
+            "title": "Notice the order of the COPY lines",
+            "body": "Docker caches each step and reuses it until its inputs change. The package files are copied and installed **before** the source code, so changing one source file doesn't reinstall every dependency.\n\nSwap the order and time a rebuild to feel the difference."
+          },
+          {
+            "title": "Keep junk and secrets out",
+            "body": "`.dockerignore`:\n\n```\nnode_modules\n.git\ndist\n.env*\n```\n\nWithout it, `COPY . .` sends your local `node_modules` and your `.env` file into the image. An image with secrets baked in leaks them to anyone who can pull it."
+          },
+          {
+            "title": "Run it with its neighbours",
+            "body": "A `docker-compose.yml` with three services: the API, Postgres and Redis. The API reaches the others by service name (`postgres`, `redis`), not `localhost`, because each container has its own network identity.\n\nPass configuration as environment variables at run time. The same image should run in every environment."
+          },
+          {
+            "title": "Check what you built",
+            "body": "`docker images` for the size, `docker run` to start it, and `docker exec … whoami` to confirm it isn't running as root. Then stop it with Ctrl-C and check it exits promptly: that means your shutdown handling works inside a container too."
+          }
+        ]
+      }
     },
     "m6-2": {
       "content": "## The problem\n\nSomeone pushes a branch, gets an approval on vibes, and merges. The type error they introduced was in a file nobody opened during review, so the first person to find out is whoever pulls next and watches their editor light up red.\n\nThe worse version has a user attached. A pull request contains a migration adding a `NOT NULL` column plus the code that populates it. The code deploys first, the migration lands a minute later, and for that minute every insert on that table fails: the app shows \"Something went wrong\" on the create screen and Sentry fills with constraint violations. Flip the order carelessly and you get the mirror image, where the migration drops a column the running code still selects and the feed 500s for everyone until the rollout finishes. Nobody wrote a bug. The *sequence* was the bug.\n\n## The idea\n\nYou already own a release pipeline: archive, sign, upload, TestFlight, review, phased release, watch the crash-free rate, halt if it dips. CI/CD is that pipeline with two substitutions. The machine that builds is a fresh cloud VM instead of your laptop, and the release is a merge instead of an upload.\n\n**CI** is a robot that clones your branch onto a machine with nothing on it, installs from the lockfile, and runs what a careful teammate would run: lint, type-check, tests. Its real value is not finding bugs. It is that a clean machine cannot be fooled by something you installed in 2023 and forgot.\n\n**CD** takes a commit that passed and makes it live somewhere, in a defined order, with the database moved first. **Branch protection** is what turns all of it from a norm into a mechanism: \"don't break main\" depends on everyone remembering, while \"merge is disabled until checks pass\" depends on nobody.\n\n## In practice\n\nStart with CI on pull requests. `on` is the trigger, a job is a machine, steps run in order on it, and `services` are sidecar containers, which is how you get a real Postgres instead of mocks.\n\n```yaml\nname: ci\non:\n  pull_request:\n    branches: [dev, main]\n\njobs:\n  verify:\n    runs-on: ubuntu-latest\n    services:\n      postgres:\n        image: postgres:16\n        env:\n          POSTGRES_PASSWORD: postgres\n        ports: [\"5432:5432\"]\n        options: --health-cmd pg_isready --health-interval 5s --health-retries 10\n    steps:\n      - uses: actions/checkout@v4\n      - uses: oven-sh/setup-bun@v2\n      - run: bun install --frozen-lockfile\n      - run: bun run lint\n      - run: bun run type-check\n      - run: bun test\n        env:\n          DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres\n```\n\n`--frozen-lockfile` is the philosophy in one flag: fail if the lockfile and manifest disagree rather than silently resolving a different dependency tree than the one you tested. Cache the install so the job stays under about five minutes, because a ten-minute pipeline gets routed around and a two-minute one gets trusted.\n\nThen wire it to the branch. In repository settings, require the `verify` check on `dev` and `main`, require a review, disallow direct pushes. From that moment \"main is always deployable\" is a property of the repo, not a promise.\n\nDeployment is the same file with a different trigger, and the ordering earns its keep.\n\n```yaml\nname: deploy\non:\n  push:\n    branches: [main]\n\njobs:\n  release:\n    runs-on: ubuntu-latest\n    environment: production\n    steps:\n      - uses: actions/checkout@v4\n      - name: apply pending migrations\n        run: bunx supabase db push\n        env:\n          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}\n      # the platform watches the branch and rolls out the new image after this\n```\n\nMigrations run before the new code goes live, so for a few seconds the **old** code runs against the **new** schema. That is not a flaw to route around, it is the constraint that defines a safe schema change, and it gives you the one rule to memorise: **expand, migrate, contract.**\n\n```sql\n-- release 1, expand: purely additive. Old code ignores the new column.\nalter table profiles add column display_name text;\nupdate profiles set display_name = username where display_name is null;\n```\n\nRelease 1 also ships code that writes both columns and reads whichever exists:\n\n```ts\nconst name = row.displayName ?? row.username;\n```\n\nOnly once every instance runs that code, and nothing still reads the old column, does release 2 clean up:\n\n```sql\n-- release 2, contract: safe now, because nothing references it\nalter table profiles drop column username;\n```\n\nTwo releases to rename a column feels slow until you price the alternative: one `rename column`, an instant 500 on every read path, and a rollback that cannot help because the old code needs a column that no longer exists.\n\nSecrets live in the repository or environment secret store, referenced as `${{ secrets.NAME }}`, never in the workflow file, which is just code in your repo. Scope production secrets to a production environment with required reviewers, never `echo` one, and prefer short-lived credentials issued to the workflow over a permanent key pasted into settings.\n\n## In your world\n\nYour team's flow has the right shape and demands unusual discipline for one reason: **there is no deploy button.** A feature branch PRs into `dev`, and merging deploys the dev environment. Releases are cut from `dev` and opened as a PR into `main`, and merging *that* is the production deploy: CI applies pending migrations to the production database and the platform rolls out the new image. Nobody presses anything afterwards.\n\nSo treat a PR into `main` as \"Submit for Review\" and \"Release to 100%\" in one click. Before merging: read the full `dev` against `main` diff, not the last few commits. List every migration in the release and satisfy yourself each is expand-only or has a documented contract step later. Confirm the same commits have been running on the dev environment for more than a few minutes. Know which app versions are in the wild and whether any response shape changed under them, because users cannot upgrade as fast as you can merge. Then merge when you can watch it, announce it in your alerts channel, and stay for the error rate. That is your phased rollout, except the rollout is instant and the halt button is a revert commit.\n\n## Why it's this way\n\nCI exists because humans forget to run checks, and a check that isn't automatic isn't really a check. Continuous delivery came from teams discovering that small, frequent releases are safer than large, rare ones: less changes at once, so failures are smaller and easier to roll back. On a team where merging to main deploys to production, CI is the last line of defence, which is why its checks must be fast and trusted.\n\n## What the agent gets wrong\n\n- **Workflows that can't fail.** `continue-on-error: true` or `|| true` added to make a red build green.\n- **Secrets printed in logs** through debug steps.\n- **Migrations run after deploy**, so new code briefly runs against the old schema.\n- **Overly broad permissions** for workflow tokens, and third-party actions pinned to a moving tag.\n\n## Watch out\n\n- Green CI proves your tests passed, not that the change works. A repo with one meaningful test and a green badge is more dangerous than one with none, because the badge buys trust the tests have not earned.\n- Migrations run against the **old** code for a moment. Dropping, renaming, or tightening a constraint must be split across releases.\n- One flaky test kills the mechanism. People start merging past red, and once red means nothing, branch protection is theatre. Fix it or delete it the day you notice.\n- Pull requests from forks do not receive your secrets, by design. Anything needing a real credential belongs in a job that runs after merge.",
@@ -212,7 +237,32 @@
           "url": "https://www.youtube.com/watch?v=R8_veQiYBjI",
           "why": "What GitHub Actions is, how events trigger workflows, and a first CI/CD pipeline."
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "A pipeline that stops bad code before review",
+        "steps": [
+          {
+            "title": "Start with one workflow file",
+            "body": "```yaml\nname: CI\non:\n  pull_request:\njobs:\n  check:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 22\n          cache: npm\n      - run: npm ci\n      - run: npm run lint\n      - run: npm run typecheck\n      - run: npm test\n```\n\nEvery pull request gets a clean machine that installs exactly what the lockfile says and runs the same checks. \"Works on my machine\" stops being an argument."
+          },
+          {
+            "title": "Watch it fail",
+            "body": "Open a PR with a type error. The check goes red within a couple of minutes, before a person has spent any time on it. Fix it and watch it go green.\n\nA pipeline you've never seen fail is one you can't trust yet."
+          },
+          {
+            "title": "Make it a gate",
+            "body": "In the repository's branch protection: require the check to pass, require a review, and block direct pushes to the main branch.\n\nUntil this is on, CI is advice. After, nothing reaches main without passing."
+          },
+          {
+            "title": "Keep it fast",
+            "body": "The `cache: npm` line reuses downloaded packages between runs. Note the job time before and after. If checks take ten minutes, people stop waiting for them and start merging around them."
+          },
+          {
+            "title": "Separate build from release",
+            "body": "Build one artifact (an image tagged with the commit SHA), deploy that same artifact to staging, then promote it to production. Rebuilding for each environment means production runs something nobody tested.\n\nEvery release should come with a one-line answer to \"how do we go back?\""
+          }
+        ]
+      }
     },
     "m6-4": {
       "content": "## The problem\n\nA user DMs you at 4pm: \"the app is broken\". That is the entire report. You open the app on your phone and it works. You ask for a screenshot and get a spinner. Count what you don't know: is it the API, the database, or their carrier? One endpoint or all of them? One user's data or one region's? Did it start now, or at this morning's deploy?\n\nThat evening you find it. One endpoint has returned 500 for six hours to users whose profile has no avatar, because a `null` reached a code path that assumed a string. Around 400 people hit it and none told you except that one DM; they just stopped using the feature. The bug took eleven minutes to fix. The six hours is the interesting number, and it is not a coding problem. On mobile you would never accept it: Crashlytics would have shown the spike within minutes, grouped by build, with a stack trace.\n\n## The idea\n\nObservability is the ability to answer questions about a running system without shipping code to answer them. Three signals get you there, and they are not interchangeable.\n\n**Logs** are the flight recorder transcript: discrete events with detail, telling you what happened to *one* request. **Metrics** are the cockpit gauges: numbers over time, cheap to store and graph, telling you whether the *system* is healthy compared with an hour ago. **Traces** are the itinerary of one request across boundaries, API to database to job, with a timing per leg, telling you *where* the time went.\n\nThe mobile analogy is exact: a Crashlytics report is a log line with a stack trace, crash-free-users is a metric, and the breadcrumb trail before a crash is a poor man's trace. What backends add is that one request touches several processes, so correlation must be deliberate. You thread a **request id** through every log line, turning \"show me everything about that broken request\" from a guess into a filter.\n\n## In practice\n\nStructured means every line is JSON with consistent field names, so it is queryable. Levelled means you can turn detail up in one environment without drowning everywhere. Redaction keeps tokens and personal data out of a system many people can read.\n\n```ts\nexport const logger = pino({\n  level: process.env.LOG_LEVEL ?? \"info\",\n  redact: [\"req.headers.authorization\", \"req.headers.cookie\", \"*.password\", \"*.token\", \"*.email\"],\n});\n```\n\nThen correlate. Accept an inbound id if the caller sent one, generate it otherwise, echo it back so a bug report can carry it.\n\n```ts\napp.use((req, res, next) => {\n  const requestId = req.header(\"x-request-id\") ?? crypto.randomUUID();\n  res.setHeader(\"x-request-id\", requestId);\n  req.log = logger.child({ requestId, userId: req.user?.id, route: req.route?.path });\n  next();\n});\n```\n\nNow `req.log.warn({ postId }, \"avatar missing\")` inside a service carries request, user, and route for free. Use levels with intent: `error` means a human should look, `warn` is suspicious but handled, `info` marks a business event, `debug` is off in production.\n\nFor metrics, four numbers are worth alerting on to start.\n\n| Signal | The question | A sane first alert |\n|---|---|---|\n| Error rate | What fraction of requests fail? | 5xx above 1% for 5 minutes |\n| Latency | How slow at the tail? | p95 above 1s for 10 minutes |\n| Throughput | How much traffic? | Requests near zero (an outage looks like silence) |\n| Saturation | How close to a limit? | DB connections above 80% of the pool, queue depth climbing |\n\nPercentiles, not averages. Take 100 requests: 99 finish in 50ms, one takes 10 seconds. The average is 149ms, which looks excellent. The p99 is 10 seconds, one user in a hundred watching a spinner until it times out, and on a feed screen calling five endpoints that is one screen load in twenty. Averages hide exactly the customer you are about to lose. Watch p50 for the typical experience, p95 for the annoyed, p99 for whoever writes the DM.\n\nA trace makes the slow leg obvious:\n\n```text\nPOST /posts                          412ms\n  auth.verifyToken                     8ms\n  db.insert posts                     11ms\n  db.select followers (no index)     389ms\n  jobs.enqueue feed.fanout             4ms\n```\n\nNow you know whether to fix a query, an index, or a network hop, instead of guessing from the total.\n\nThen the tools. Sentry handles exceptions, and two settings make it useful rather than noisy:\n\n```ts\nSentry.init({\n  dsn: process.env.SENTRY_DSN,\n  environment: process.env.APP_ENV,   // separates dev noise from production\n  release: process.env.GIT_SHA,       // \"which deploy introduced this\"\n  tracesSampleRate: 0.1,              // 100% of traces costs real money\n});\n```\n\n`release` turns \"there are errors\" into \"there are errors that started with the commit we shipped at 10:02\", the fastest diagnostic you own. Upload source maps in CI so traces point at your TypeScript, as you already do for a release build. PostHog answers the other half: who uses this endpoint, how often, and whether usage fell off a cliff on Tuesday. A silent drop in a funnel is often the only symptom of a bug that returns 200 with wrong data.\n\nHealth checks are the cheapest observability you will add, and they must separate \"alive\" from \"able to serve\".\n\n```ts\napp.get(\"/health\", (_req, res) => res.json({ ok: true }));\n\napp.get(\"/ready\", async (_req, res) => {\n  try {\n    await pool.query(\"select 1\");\n    res.json({ ok: true });\n  } catch (err: unknown) {\n    logger.error({ err }, \"readiness failed\");\n    res.status(503).json({ ok: false });\n  }\n});\n```\n\nFinally, alert design, where most teams go wrong. An alert is a promise that a human will act. If nobody acts, it is noise with a notification sound, and its real cost is teaching the team to ignore the channel. Alert on symptoms users feel (error rate, latency, queue backlog), not causes you happen to measure (CPU at 70%). Give every alert an owner and one sentence on what to do first, and if you get paged twice for the same non-actionable thing, delete it or fix the flap. Pager fatigue is a predictable outcome of bad alert design, and it ends with a real outage arriving in a channel everyone muted.\n\n## In your world\n\nYour work backend runs three processes: an API and two workers. So \"the backend is up\" is three questions, and a health check on the API returns 200 cheerfully while the feed worker has been dead an hour and no feed has been rebuilt. Observability has to be per-process: error rate and latency for the API, queue depth and failed-job count and time-since-last-completed-job for the workers. Write down which signal would catch a dead worker within five minutes, because the honest answer for most teams is \"a user tells us\".\n\nAdd the whole kit to `project-tracker-api`, which already has health checks and graceful shutdown. Then use `file-vault-api` for the trace: an upload that writes a row, pushes to storage, and enqueues a thumbnail job is a three-span story, and the first time you see the storage call eating 80% of the request you will stop guessing about performance.\n\n## Why it's this way\n\nYou can't fix what you can't see, and production is the one environment you can't attach a debugger to. Logs, metrics, traces and error tracking each answer a different question: what happened, how much, where the time went, and what broke. Alerting exists because nobody watches dashboards at 3 a.m. Good alerts fire on symptoms users feel (errors, latency), not on every internal blip.\n\n## What the agent gets wrong\n\n- **Logging everything at info**, or logging nothing useful (no request ID, no user context).\n- **Alerts on causes, not symptoms** (CPU at 70%) that page people for nothing.\n- **PII in logs and error reports.**\n- **Swallowed errors.** `catch (e) {}` means Sentry never sees the problem.\n\n## Watch out\n\n- Never log a full request body on an auth route, and never log tokens, passwords, or emails anywhere. Logs get shipped to third parties and read by people who did not need to see that. Redact at the logger, not per call site, because the site you forget is the one with the password.\n- A health check that touches no dependency reports green through a total database outage. Never alert on liveness as if it proved the service can serve.\n- Log volume and trace sampling cost real money. `debug` left on in production, or one line per row in a loop, can outspend the server.\n- An error caught, logged at `info`, and returned as a 200 is invisible to Sentry and to your error rate. Silent failure is worse than a 500, which at least trips an alarm.",
@@ -307,6 +357,31 @@
       "trap": {
         "title": "The health check that lies",
         "content": "Bring up your API with compose, confirm `/health` returns 200, then stop only the database container with `docker compose stop db`.\n\nCall `/health` again. Still 200. Still green. If a platform were watching this endpoint to decide whether your container is healthy, it would keep routing traffic to a process that cannot answer a single real request, and your uptime dashboard would show a perfect day while every user saw an error.\n\nNow call `/ready`, which runs `select 1`. It returns 503 with a logged error, which is the truthful answer.\n\nKeep both, and be deliberate about what points at which. A restart policy should watch liveness, because restarting the API cannot fix a dead database and a restart loop makes recovery slower. Load-balancer routing and your alerting should watch readiness. Getting this backwards produces the worst possible outage: total user-facing failure with every monitor green, which is exactly the six-hour silence from the opening story."
+      },
+      "walkthrough": {
+        "title": "Find one failing request among thousands",
+        "steps": [
+          {
+            "title": "Log objects, not sentences",
+            "body": "```ts\nlogger.info({ userId, orderId, ms: 42 }, 'order created');\n```\n\nStructured logs can be filtered: \"all lines where orderId is X\". A sentence built with string concatenation can only be searched as text."
+          },
+          {
+            "title": "Never log secrets",
+            "body": "```ts\nconst logger = pino({ redact: ['req.headers.authorization', 'req.headers.cookie', '*.password', '*.token'] });\n```\n\nLogs are copied to more places and read by more people than your database. A token in a log line is a leaked token."
+          },
+          {
+            "title": "Tie everything in one request together",
+            "body": "Middleware reads an incoming `x-request-id` header or creates one, attaches it to every log line for that request, and returns it in the response.\n\nWhen a user reports an error, the app can show or send that id, and you can pull up every line for that exact request."
+          },
+          {
+            "title": "Answer two different health questions",
+            "body": "- `/health`: is the process alive? Returns 200 without touching anything else.\n- `/ready`: can it serve traffic? Checks the database.\n\nStop the database: `/health` stays 200, `/ready` fails. The platform should stop sending traffic, not restart a process that is fine."
+          },
+          {
+            "title": "Get told, do not go looking",
+            "body": "Send unhandled errors to an error tracker with the environment and release (commit SHA) attached, so you can see \"this started with release abc123\". Alert on what users feel (error rate, slow responses), not on every log line."
+          }
+        ]
       }
     },
     "m6-5": {
@@ -402,6 +477,31 @@
       "trap": {
         "title": "The bucket you thought was private",
         "content": "Use a brand-new bucket and a file containing the word `hello`. Never real data, never a real user's upload.\n\nUpload the object, then fetch its URL in a browser with no credentials and no signature. Access denied, as expected. Now turn off Block Public Access and add a bucket policy allowing `s3:GetObject` to everyone, the change people make when a tutorial says 'make the bucket public so the images load'. Refresh the URL. Your file appears.\n\nSit with what that means. No login, no token, no referrer check, no rate limit. The only thing between a stranger and every object in the bucket is that they have not guessed the key, and key patterns are guessable: sequential ids, email addresses, phone numbers, a passport scan under a user folder. Automated scanners look for exactly this, continuously, and every few months a company discovers its documents were world-readable for a year.\n\nRe-enable Block Public Access, remove the policy, confirm the URL is dead, then delete the bucket. Then commit to the rule: buckets stay private and access happens through presigned URLs or a CDN with a signed path. Public on object storage means indexed and scraped, not hard to find."
+      },
+      "walkthrough": {
+        "title": "Upload a file to S3 without making anything public",
+        "steps": [
+          {
+            "title": "Protect the account first",
+            "body": "Before creating resources: turn on MFA for the root user and stop using it for daily work, and create a budget with email alerts. Cloud bills and leaked root credentials are the two ways a learning account goes badly wrong."
+          },
+          {
+            "title": "Give the app the least it needs",
+            "body": "```json\n{\n  \"Effect\": \"Allow\",\n  \"Action\": [\"s3:PutObject\", \"s3:GetObject\"],\n  \"Resource\": \"arn:aws:s3:::my-app-uploads/users/*\"\n}\n```\n\nThis statement allows two actions on one prefix of one bucket. With these permissions the app can't list the bucket, delete objects, or touch any other bucket. If its credentials leak, that is the limit of the damage."
+          },
+          {
+            "title": "Keep the bucket private",
+            "body": "Leave \"Block Public Access\" on. Nothing in the bucket has a public URL.\n\nMost S3 data leaks you read about are a bucket someone made public for convenience."
+          },
+          {
+            "title": "Let the client upload directly, briefly",
+            "body": "The app asks your API for permission to upload. The API checks the user, then generates a **presigned URL**: a link that allows one specific upload to one specific key and expires in a few minutes.\n\nThe app sends the file straight to S3 with that URL. The file never passes through your server, and no AWS credentials ever reach the phone."
+          },
+          {
+            "title": "Test the edges",
+            "body": "Upload with the URL: works. Wait for it to expire and try again: denied. Try to read another user's key with your role: denied. Then add a lifecycle rule that deletes objects under `temp/` after 30 days, so abandoned uploads don't accumulate cost."
+          }
+        ]
       }
     },
     "m6-6": {
@@ -497,6 +597,31 @@
       "trap": {
         "title": "The job that ran twice",
         "content": "You do not need AWS for this one. In BullMQ, create a handler that logs a line, sleeps 20 seconds, then inserts a row. Configure the worker with `lockDuration: 5000`. Enqueue one job and watch the log.\n\nThe handler starts, and about five seconds later it starts again, because the lock expired and the queue concluded the first worker had died. One enqueue, two runs, two rows. Now imagine the insert is a payment capture, or a push notification to 50,000 people.\n\nFix it twice, and notice the two fixes differ in kind. The first is configuration: make the lock longer than the realistic worst-case runtime, or renew it while working. That is the SQS visibility timeout under another name. The second is design: add a uniqueness constraint keyed on the job's identity and have the handler exit early when the insert conflicts. Only the second fix survives a genuinely crashed worker, a redelivery, and a retry after a network timeout.\n\nThat is the whole lesson about at-least-once delivery. Tuning timeouts reduces duplicates; only idempotency makes them harmless."
+      },
+      "walkthrough": {
+        "title": "A queue on AWS, using what you already know",
+        "steps": [
+          {
+            "title": "Map the vocabulary",
+            "body": "| You know (BullMQ) | On AWS (SQS) |\n|---|---|\n| Queue in Redis | SQS queue |\n| Worker process | A consumer: a Lambda function or a container polling |\n| Job lock duration | Visibility timeout |\n| Failed set after max attempts | Dead-letter queue |\n\nSame ideas, different names."
+          },
+          {
+            "title": "Understand the visibility timeout",
+            "body": "When a consumer receives a message, SQS hides it from others for a set time, say 30 seconds. If the consumer deletes the message in time, it's done. If not, the message reappears and is delivered again.\n\nSo a handler that takes 45 seconds with a 30-second timeout gets its message processed twice."
+          },
+          {
+            "title": "Assume every message arrives more than once",
+            "body": "Standard SQS queues promise at-least-once delivery. Make the handler safe to repeat with a uniqueness rule in your own database:\n\n```sql\nINSERT INTO processed_messages (message_id) VALUES ($1) ON CONFLICT DO NOTHING;\n```\n\nIf no row was inserted, this message was already handled: skip the work and acknowledge it."
+          },
+          {
+            "title": "Give failures somewhere to go",
+            "body": "Configure a dead-letter queue with a maximum receive count of, say, 5. A message that fails five times moves there instead of being retried forever and blocking attention.\n\nAlarm on the dead-letter queue having any messages at all."
+          },
+          {
+            "title": "Put a cache at the edge for the read side",
+            "body": "Static files and images go through a CDN (CloudFront), so users download them from a location near them instead of from your server. It is the same cache-and-expiry thinking as the Redis lesson, moved closer to the user."
+          }
+        ]
       }
     },
     "m6-7": {
@@ -588,6 +713,32 @@
       "trap": {
         "title": "The drill",
         "content": "Reading a runbook teaches you nothing about how you behave at 11pm. Run the drill instead, on a dev environment, with a teammate's agreement, and never on production.\n\nHave someone break the dev environment without telling you how. Good options: deploy a change that throws on one endpoint, point a connection string at a database that refuses connections, or stop the worker process so jobs pile up silently. Then start a stopwatch and work the sequence.\n\nMeasure two numbers. **Detection time**: how long from breakage to you knowing, and crucially whether you learned it from an alert or from a person. **Mitigation time**: how long until impact would have stopped for users. Write both down, then write down the moment you first opened a code file, and check whether that came before or after mitigation.\n\nAlmost everyone fails the same way first time: they read code within the first minute because it feels productive, and mitigation slips ten minutes later than it needed to. That instinct only changes with reps, which is the point of drilling. And if detection depended on a human telling you, you do not have a response problem yet, you have a monitoring gap, which is the first action item from a drill that has not yet involved a single real user."
+      },
+      "walkthrough": {
+        "title": "The first thirty minutes of an incident",
+        "steps": [
+          {
+            "title": "Detect: say what users see",
+            "body": "An alert fires: error rate on checkout is 20%. Write one sentence anyone can understand: \"About one in five checkout attempts is failing since 14:05.\"\n\nNot a cause, not a guess. A symptom and a start time."
+          },
+          {
+            "title": "Assess: how bad, and what changed?",
+            "body": "Who is affected (everyone, one platform, one region)? Is data at risk or only availability? What changed around 14:05: a deploy, a migration, a config change, a dependency's status page?\n\nMost incidents follow a change."
+          },
+          {
+            "title": "Mitigate before you understand",
+            "body": "A deploy went out at 14:02. Roll it back now. If the error rate recovers, users are fine and you can investigate calmly.\n\nLooking for the root cause while the outage continues is the most common mistake. Restore service first."
+          },
+          {
+            "title": "Communicate on a schedule",
+            "body": "Post short updates in one agreed place: what users see, what you've done, when the next update is. \"Rolled back at 14:12, error rate recovering, next update 14:30.\"\n\nSaying \"no change yet\" on time is better than silence."
+          },
+          {
+            "title": "Diagnose and write it up without blame",
+            "body": "Afterwards: what happened, how it was detected, what fixed it, and what would have prevented or shortened it. Ask why the system let the mistake through, not who made it.\n\nFinish with one or two concrete changes (a missing test, an alert, a rollback note in the PR template) and owners for them."
+          }
+        ],
+        "intro": "A made-up incident, to rehearse the order of moves."
       }
     },
     "sq-9": {

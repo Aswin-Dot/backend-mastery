@@ -13,7 +13,8 @@
       "outline": "data/outline.json",
       "phasesDir": "data/phases",
       "progressKey": "bm.progress.v1",
-      "progressFile": "progress.json"
+      "progressFile": "progress.json",
+      "glossary": "data/glossary-backend.json"
     },
     {
       "id": "mobile",
@@ -27,7 +28,8 @@
       "outline": "data/outline-mobile.json",
       "phasesDir": "data/phases-mobile",
       "progressKey": "pt.progress.mobile.v1",
-      "progressFile": "progress-mobile.json"
+      "progressFile": "progress-mobile.json",
+      "glossary": "data/glossary-mobile.json"
     }
   ]
 }

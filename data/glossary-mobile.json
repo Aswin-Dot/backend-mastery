@@ -1,0 +1,249 @@
+{
+  "terms": [
+    {
+      "term": "activation",
+      "def": "The early action that shows a new user has got real value from the product."
+    },
+    {
+      "term": "Bridge",
+      "def": "The old way JavaScript and native code talked: messages turned into JSON and passed in batches, always asynchronously. Replaced by JSI."
+    },
+    {
+      "term": "bytecode",
+      "def": "A compact, pre-compiled form of your JavaScript that the engine can start running without parsing the source first."
+    },
+    {
+      "term": "client state",
+      "def": "State the device owns, such as a theme choice or a draft. No server has a different version of it."
+    },
+    {
+      "term": "Codegen",
+      "def": "A build step that reads a TypeScript spec and generates the native interfaces your Kotlin and Swift code must implement."
+    },
+    {
+      "term": "cold start",
+      "def": "Launching the app when it is not in memory. The slowest kind of launch, and the one users notice."
+    },
+    {
+      "term": "dead letter",
+      "def": "A change or job that has failed too many times and is set aside for a person to look at instead of being retried forever.",
+      "aliases": [
+        "dead-letter"
+      ]
+    },
+    {
+      "term": "deep link",
+      "def": "A URL that opens a specific screen inside the app.",
+      "aliases": [
+        "deep links"
+      ]
+    },
+    {
+      "term": "delta sync",
+      "def": "Fetching only what changed since the last sync, instead of downloading everything again."
+    },
+    {
+      "term": "design token",
+      "def": "A named design value such as a colour or spacing size. Components use the name, so a theme can change the value in one place.",
+      "aliases": [
+        "design tokens",
+        "semantic token",
+        "semantic tokens"
+      ]
+    },
+    {
+      "term": "E2E test",
+      "def": "A test that drives the real app the way a user would, from the outside.",
+      "aliases": [
+        "end-to-end test",
+        "end-to-end"
+      ]
+    },
+    {
+      "term": "eval set",
+      "def": "A fixed collection of inputs with expected results, used to score an AI feature the same way after every change.",
+      "aliases": [
+        "evals",
+        "eval"
+      ]
+    },
+    {
+      "term": "exponential backoff",
+      "def": "Waiting longer after each failed attempt (1s, 2s, 4s and so on) so retries don't overload a struggling server.",
+      "aliases": [
+        "backoff"
+      ]
+    },
+    {
+      "term": "exposure event",
+      "def": "The analytics event recording that a user actually saw a given variant of an experiment."
+    },
+    {
+      "term": "Fabric",
+      "def": "React Native's current renderer. It builds the view tree in C++ and can prepare changes off the UI thread."
+    },
+    {
+      "term": "feature flag",
+      "def": "A switch, controlled from a server, that turns a feature on or off for some or all users without shipping a new build.",
+      "aliases": [
+        "feature flags"
+      ]
+    },
+    {
+      "term": "fingerprint",
+      "def": "A hash of everything native in the project. When it changes, old builds can't safely run the new JavaScript."
+    },
+    {
+      "term": "funnel",
+      "def": "A sequence of steps users are expected to take, measured by how many reach each one."
+    },
+    {
+      "term": "guardrail metric",
+      "def": "A number an experiment must not make worse, such as crash rate, even if the main metric improves.",
+      "aliases": [
+        "guardrail",
+        "guardrails"
+      ]
+    },
+    {
+      "term": "Hermes",
+      "def": "The JavaScript engine React Native uses by default. It runs bytecode that was compiled when the app was built, which makes startup faster."
+    },
+    {
+      "term": "idempotency key",
+      "def": "An ID the client attaches to a request so the server can recognise a retry and avoid doing the same thing twice.",
+      "aliases": [
+        "idempotency keys"
+      ]
+    },
+    {
+      "term": "idempotent",
+      "def": "Safe to repeat: doing it twice leaves the same result as doing it once."
+    },
+    {
+      "term": "JS thread",
+      "def": "The single thread that runs your JavaScript: components, state updates, event handlers. While it is busy, nothing else in your JS can run."
+    },
+    {
+      "term": "JSI",
+      "def": "JavaScript Interface. Lets JavaScript hold references to native objects and call them directly, without converting messages to JSON."
+    },
+    {
+      "term": "last-writer-wins",
+      "def": "A rule for conflicting edits: keep whichever one happened later. Simple, but it can discard someone's work.",
+      "aliases": [
+        "last writer wins"
+      ]
+    },
+    {
+      "term": "Maestro",
+      "def": "A tool for writing end-to-end tests for mobile apps as short YAML files."
+    },
+    {
+      "term": "MMKV",
+      "def": "A very fast key-value store for small pieces of data on the device. Not encrypted unless you configure it, so not for secrets."
+    },
+    {
+      "term": "New Architecture",
+      "def": "The combination of JSI, Fabric and TurboModules that replaced the Bridge. It is the only architecture in current React Native versions."
+    },
+    {
+      "term": "optimistic update",
+      "def": "Showing the result of an action before the server confirms it, and undoing it if the request fails.",
+      "aliases": [
+        "optimistic updates"
+      ]
+    },
+    {
+      "term": "OTA update",
+      "def": "A new JavaScript bundle delivered to installed apps without going through the app stores. It can't change native code.",
+      "aliases": [
+        "over-the-air update",
+        "OTA"
+      ]
+    },
+    {
+      "term": "outbox",
+      "def": "A local table of changes that still have to be sent to the server. A background worker drains it when there is a connection."
+    },
+    {
+      "term": "p95",
+      "def": "The value that 95% of measurements are at or below. It describes the slow experiences an average hides."
+    },
+    {
+      "term": "query key",
+      "def": "The name of one entry in the server-state cache. Two components using the same key share one request and one copy of the data.",
+      "aliases": [
+        "query keys"
+      ]
+    },
+    {
+      "term": "retention",
+      "def": "The share of users who come back after a given time."
+    },
+    {
+      "term": "runtime version",
+      "def": "A label on each build saying which native code it contains. An update is only delivered to builds with a matching runtime version."
+    },
+    {
+      "term": "server state",
+      "def": "Data that lives on a server and that the app holds a copy of. The copy can be out of date at any moment."
+    },
+    {
+      "term": "shadow tree",
+      "def": "A copy of the UI's structure, kept in C++, used to calculate each view's size and position before anything is drawn."
+    },
+    {
+      "term": "stale time",
+      "def": "How long fetched data counts as fresh. During that time the cache answers without asking the server again.",
+      "aliases": [
+        "staleTime"
+      ]
+    },
+    {
+      "term": "subagent",
+      "def": "A separate agent with its own instructions and limited tools, given one job such as reviewing a change.",
+      "aliases": [
+        "subagents"
+      ]
+    },
+    {
+      "term": "super properties",
+      "def": "Properties attached automatically to every analytics event, such as app version and platform."
+    },
+    {
+      "term": "TTI",
+      "def": "Time to interactive: how long from tapping the icon until the app responds to input.",
+      "aliases": [
+        "time to interactive"
+      ]
+    },
+    {
+      "term": "TurboModule",
+      "def": "A native module in the New Architecture. It is loaded only when first used and is called through JSI, with types generated from a spec.",
+      "aliases": [
+        "TurboModules",
+        "Turbo Module"
+      ]
+    },
+    {
+      "term": "UI thread",
+      "def": "The app's main native thread. It handles touches and draws views. If it is blocked, the app looks frozen.",
+      "aliases": [
+        "main thread"
+      ]
+    },
+    {
+      "term": "universal link",
+      "def": "An ordinary https link that the operating system opens in your app when it is installed, after verifying you own the domain.",
+      "aliases": [
+        "universal links",
+        "app links"
+      ]
+    },
+    {
+      "term": "Yoga",
+      "def": "The layout engine that turns flexbox styles into exact sizes and positions."
+    }
+  ]
+}

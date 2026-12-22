@@ -37,7 +37,11 @@ Write ONE JSON file per phase at `data/phases/content-<phaseId>.json`:
       "resources": [ { "label": "<name>", "url": "https://..." } ],
       "trap": { "title": "<name>", "content": "<markdown>" },
       "drill": { "title": "<name>", "brief": "<markdown>", "code": "<markdown>", "answer": "<markdown>" },
-      "code": { "repo": "Aswin-Dot/rn-lab", "lesson": "m1-4", "project": "hello-api" }
+      "code": { "repo": "Aswin-Dot/rn-lab", "lesson": "m1-4", "project": "hello-api" },
+      "videos": [ { "title": "<exact title>", "by": "<channel>", "url": "https://www.youtube.com/watch?v=<id>", "why": "<what to watch for>" } ],
+      "walkthrough": { "title": "<name>", "intro": "<markdown, optional>", "steps": [ { "title": "<name>", "body": "<markdown>" } ] },
+      "hints": [ { "todo": "<which TODO>", "levels": ["<nudge>", "<approach>", "<nearly the code>"] } ],
+      "demo": "<id of assets/demos/<id>.js>"
     }
   }
 }
@@ -46,6 +50,11 @@ Write ONE JSON file per phase at `data/phases/content-<phaseId>.json`:
 - `trap` is OPTIONAL — include only where the module is about a failure mode you want him to experience deliberately.
 - `drill` is the **agent review drill** — one per phase, on the module where it fits best. `brief` sets the scene ("an agent wrote this and says it's production-ready"), `code` is a realistic agent-written diff, design summary or PR description with 4–7 planted problems, and `answer` lists each problem, why it matters, and the fix. The answer stays hidden behind a "Reveal the bugs" button. Plant the mistakes agents actually make (see below), not contrived ones.
 - `code` links a module to its **lab repo** (`Aswin-Dot/rn-lab` for the mobile track, `Aswin-Dot/backend-lab` for this one). `lesson` must equal the module id; `project` is the folder inside the repo when there is one. The lab has two branches per lesson: `lesson/<id>-start` (brief in `lessons/<id>/LESSON.md`, `TODO`s, failing tests) and `lesson/<id>-done` (reference solution). The site shows a Lesson code card with the commands and links, reads CI status for the learner's `work/<id>` branch, and only enables "Mark complete" once those checks pass. Tasks for a code module start with "Start from `lesson/<id>-start` …" and include "Open a PR from `work/<id>` … and get the CI checks green."
+- `videos` is the **Watch first** card: at most two per module. Only add a video you found by searching and confirmed exists (YouTube's oEmbed endpoint returns its real title and channel; use those for `title` and `by`). `why` says what to watch for in one or two sentences. Give a timestamp only if it comes from the video's own chapter list. `scripts/check-videos.mjs` runs weekly and fails if a video disappears.
+- `walkthrough` is the **Follow along** worked example, shown one step at a time. Use a *different* small example from the lab's so it teaches the idea without giving away the exercise. 3–5 steps; each step is one move with its reason, and code where it helps. Skip it on checkpoints.
+- `hints` are for lab modules only (the validator requires `code`). One entry per TODO, up to three levels that reveal progressively more: a nudge, the approach, then nearly the code. Never the full solution; that lives on the `-done` branch.
+- `demo` names an interactive diagram in `assets/demos/`. Each demo is a module exporting `mount(el)`. Current ones: `threads`, `middleware`, `outbox`, `index`.
+- **Glossary**: each track has `data/glossary-<track>.json` (`{ "terms": [ { "term", "aliases"?, "def" } ] }`), set as `glossary` in `data/tracks.json`. The first use of a term in a lesson gets a dotted underline with the definition on hover or tap, and `#/glossary` lists them all. Definitions are one or two plain sentences. Avoid everyday words as terms or aliases (use "Docker image", not "image"), because matching is by word.
 - **Build modules** (`"type": "build"`) end their `tasks` with the agent-first pass: build it with a coding agent, predict before running, explain every line out loud, break it on purpose once, rewrite the most critical piece by hand.
 - `quiz`: 3–5 questions, 4 options each, `answer` is the 0-based index, distractors must be plausible, `explain` teaches in 1–3 sentences.
 - `tasks`: 3–7 concrete do-this items ("Write X", "Run Y and observe Z"), never vague ("understand X").

@@ -44,6 +44,31 @@
         "brief": "A mid-level engineer on your team used an agent to finish a two-day ticket (\"add saved searches\") in an afternoon. The PR is below. As the go-to mobile person, what do you do about this PR, and what do you change for the team?",
         "code": "```text\nPR #812: Add saved searches   (+4,112 / −1,960, 63 files)\n\n- Added SavedSearch screen, store and API hooks\n- Migrated search to a new state library (cleaner)\n- Refactored shared/ui Button and Input props for consistency\n- Upgraded react-native-reanimated (needed for a transition)\n- Added 41 tests (all passing)\n- Removed \"unused\" analytics events in search/\n\nAuthor note: \"Agent did most of it, tests pass, should be good to merge.\"\n```",
         "answer": "**This PR:**\n\n1. **Split it.** The ticket is one feature; the PR contains a state-library migration, a design-system API change, a native dependency upgrade and an analytics removal. Each one needs its own review and owner. Ship saved searches alone first.\n2. **The Reanimated upgrade changes native code.** That means a store release, not an OTA, and it affects every animated screen. It needs its own release plan.\n3. **Shared Button and Input prop changes** touch every feature. Design-system owners must review them, with a deprecation path.\n4. **\"Unused\" analytics events** may feed dashboards and experiments. Check with the product owner before removing anything.\n5. **Agent-written tests passing** isn't evidence. Ask the author to name the critical cases and show they'd fail if the code broke.\n\n**The team:**\n\n- Make \"one concern per PR\" a written rule, and put it in the agent's project instructions so the agent stops expanding scope.\n- Require authors to explain their diff in their own words. \"The agent did it\" is not a review description.\n- Add a reviewer agent that flags native dependency changes, shared/ui edits and analytics changes for the right owners.\n- Talk to the engineer privately. The speed is good; the goal is judgment about scope, not less agent use."
+      },
+      "walkthrough": {
+        "title": "Hand over one decision without losing quality",
+        "steps": [
+          {
+            "title": "Pick a decision you make every month",
+            "body": "Example: \"Which third-party libraries we allow into the app.\" Today every request comes to you, and you answer from experience."
+          },
+          {
+            "title": "Write down what you actually check",
+            "body": "Ask yourself what you look at when you decide, and write it as questions:\n\n- Is it maintained (release in the last six months, issues answered)?\n- Does it support the New Architecture?\n- What does it add to app size and startup?\n- Could we remove it in a day if we had to?\n\nThis is the hard step. Until now the criteria only existed in your head."
+          },
+          {
+            "title": "Set the limits of the delegation",
+            "body": "\"Any engineer can approve a library that passes all four. Anything that adds native code or handles user data still comes to me.\"\n\nPeople can now decide without you in the common case, and you still see the risky ones."
+          },
+          {
+            "title": "Review outcomes, not each decision",
+            "body": "Once a month, look at what was added: any surprises, any library that later caused a problem? If so, fix the checklist, not the person.\n\nYour job has moved from making the call to keeping the criteria good."
+          },
+          {
+            "title": "Notice what changed",
+            "body": "The team is faster because it isn't waiting for you, the reasoning is written where new people and agents can read it, and you have time for decisions only you can make.\n\nBeing the go-to for mobile means your judgement is applied even when you aren't in the room. That happens through written criteria like this one."
+          }
+        ]
       }
     },
     "m7-2": {

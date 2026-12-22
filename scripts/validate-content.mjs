@@ -139,6 +139,25 @@ if (!args.length) {
     if (!covered.has(id)) errors.push(`COVERAGE: ${id} has no content in any file`);
 }
 
+// Glossaries: every track's glossary file must parse, with a term and a plain-text definition per entry.
+if (!args.length) {
+  const { tracks } = JSON.parse(readFileSync(join(root, "data/tracks.json"), "utf8"));
+  for (const t of tracks.filter((t) => t.glossary)) {
+    try {
+      const seen = new Set();
+      for (const g of JSON.parse(readFileSync(join(root, t.glossary), "utf8")).terms || []) {
+        const where = `${t.glossary} "${g.term}"`;
+        if (!g.term || !g.def) errors.push(`${where}: needs term and def`);
+        if (HTML_RE.test(g.def || "")) errors.push(`${where}: def appears to contain raw HTML`);
+        if (seen.has(String(g.term).toLowerCase())) errors.push(`${where}: duplicate term`);
+        seen.add(String(g.term).toLowerCase());
+      }
+    } catch (e) {
+      errors.push(`${t.glossary}: ${e.message}`);
+    }
+  }
+}
+
 if (errors.length) {
   console.error(`✗ ${errors.length} problem(s):\n` + errors.map((e) => `  - ${e}`).join("\n"));
   process.exit(1);

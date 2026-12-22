@@ -73,7 +73,32 @@
           "label": "GitHub — About code owners",
           "url": "https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Move one feature into its own folder",
+        "steps": [
+          {
+            "title": "Start from the usual layout",
+            "body": "```\nsrc/components/OrderCard.tsx\nsrc/hooks/useOrders.ts\nsrc/screens/OrdersScreen.tsx\nsrc/api/orders.ts\n```\n\nTo change how orders work you open four folders, and nothing stops `screens/Profile` from importing `hooks/useOrders` internals."
+          },
+          {
+            "title": "Gather the feature",
+            "body": "```\nsrc/features/orders/\n  OrdersScreen.tsx\n  OrderCard.tsx\n  useOrders.ts\n  api.ts\n  index.ts\nsrc/shared/ui/\nsrc/app/\n```\n\nEverything about orders is now in one place. `shared/` holds what several features use. `app/` wires navigation and providers together."
+          },
+          {
+            "title": "Give it a front door",
+            "body": "```ts\n// features/orders/index.ts\nexport { OrdersScreen } from './OrdersScreen';\nexport { useOrderCount } from './useOrders';\n```\n\nOther features may import from `features/orders` and nothing deeper. `OrderCard` and `api.ts` are private, so you can rewrite them without checking who else depends on them."
+          },
+          {
+            "title": "Make the rule fail in CI",
+            "body": "A convention that isn't checked lasts about a month. Add a lint rule (for example `import/no-restricted-paths` or `eslint-plugin-boundaries`) that rejects imports like `features/orders/api` from outside the feature, and imports from one feature into another's internals.\n\nNow the structure is enforced by the build, including for code an agent writes."
+          },
+          {
+            "title": "Migrate one feature at a time",
+            "body": "Move the feature you change most often first, leave the rest where it is, and let the lint rule apply only to migrated folders. Each move is a small pull request with no behaviour change, which makes it easy to review and easy to revert."
+          }
+        ]
+      }
     },
     "m3-2": {
       "content": "## The problem\n\nMonth one: a designer and two engineers build a clean `Button`, `Text` and colour palette. Month three: there are four buttons (one copied \"just for this screen\"), hex codes are pasted into 60 files, dark mode needs a two-week sweep, and the designer's Figma no longer matches the app. Nobody decided to let it rot. Nobody owned it.\n\n## The idea\n\nA design system is a **product with users** (your engineers and designers), and it needs what any product needs: an owner, versioning, docs and a way to take feedback.\n\n**Tokens are the foundation.** Design decisions stored as named values, not pasted literals:\n\n```\nprimitive:   blue-600 = #2457D6       (the palette — rarely referenced directly)\nsemantic:    color.action.primary = blue-600\n             color.text.muted     = gray-500\n             space.4 = 16, radius.md = 8\n```\n\nComponents use *semantic* tokens only. Dark mode, rebranding or a contrast fix then becomes a change to token values, not a 60-file sweep. Keep tokens in one source (a JSON or TS file, ideally synced from Figma variables) and generate the theme from it.\n\n**Components are the API.** A small set of primitives (`Text`, `Button`, `Stack`, `Input`, `Card`, `Sheet`) with constrained props: `Button variant=\"primary|secondary|ghost\" size=\"sm|md\"`, not `Button color=\"#123\" padding={13}`. Constraints are the point. They make the right thing easy and the inconsistent thing awkward. Build accessibility in once (roles, labels, focus, dynamic type, 44pt hit targets) so every screen inherits it.\n\n**The ownership model.** Pick one deliberately:\n- *Centralised*: a platform team owns it. Consistent, but can become a bottleneck.\n- *Federated*: product engineers contribute, a small group reviews. Scales, but needs clear contribution rules.\n\nMost mid-size mobile teams do best with a federated model: two owners, a contribution guide (\"propose in an issue → build in the DS folder → review by an owner\"), and a rule that one-off variants stay in the feature until a second feature needs them.\n\n## In practice\n\nMeasure adoption so the system's health is visible:\n\n- Count raw hex colours and raw `fontSize` values outside `shared/ui` (a lint rule or a grep in CI). That number should fall every month.\n- Count imports of DS components vs local look-alikes.\n- Track \"DS requests\" in issues: unanswered requests are what push engineers to copy components.\n\nDocument components in Storybook (React Native Storybook runs on-device) or a simple \"kitchen sink\" screen in the app, showing every variant and state. If engineers can't see what exists, they rebuild it.\n\nVersion the system if it's a separate package (semver, changelog). If it lives in the app repo, a `CHANGELOG` section and a deprecation process (\"mark deprecated → lint warning → remove after two releases\") does the same job.\n\n## In your world\n\nDesign systems sit right at the product + engineering intersection you want your next role to have. A lead who can say \"we cut raw colour literals from 600 to 40 in a quarter, dark mode shipped as a token change, and design-to-code drift is reviewed every sprint\" is showing org-level impact, not just component skill. It's also concrete material for a STAR story.\n\n## Why it's this way\n\nDesign tokens came out of large companies (Salesforce popularised the term) that had to keep dozens of products visually consistent. Separating *meaning* (`color.action.primary`) from *value* (`#2457D6`) is the same move as an interface in code: consumers depend on the contract, so the implementation can change. Constrained component APIs exist for the same reason any API is constrained: every option you expose is one more way to be inconsistent.\n\n## What the agent gets wrong\n\n- **Raw values.** Agents write `color: '#2457D6'` and `padding: 13` unless your rules and examples say otherwise. This is the most common drift.\n- **New components instead of existing ones.** If the agent can't see your design system, it builds a new Button. Point it to `shared/ui` in your project instructions.\n- **Style overrides as a fix.** Asked to match a design, agents add `style` props everywhere instead of using a variant.\n- **Missing accessibility.** Generated components often lack roles, labels and hit-target sizes.\n\n## Watch out\n\n- **Building 40 components before anyone uses five.** Start with the primitives the next feature needs.\n- **Primitive tokens in components** (`blue-600` instead of `color.action.primary`) defeat theming.\n- **Escape hatches everywhere** (`style` overrides on every component) quietly recreate the inconsistency. Allow them, but lint and review them.\n- **No owner.** A design system without a named owner starts rotting the week the first deadline hits.",
@@ -147,7 +172,28 @@
           "label": "Apple Human Interface Guidelines",
           "url": "https://developer.apple.com/design/human-interface-guidelines"
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "From hex codes to a themed button",
+        "steps": [
+          {
+            "title": "Name the raw values",
+            "body": "```ts\nconst palette = { blue600: '#2563eb', blue400: '#60a5fa', gray900: '#111827', white: '#ffffff' };\n```\n\nThese are **primitives**: every colour the product may use. Components never read them directly."
+          },
+          {
+            "title": "Add meaning on top",
+            "body": "```ts\nconst light = { textPrimary: palette.gray900, surface: palette.white, actionPrimary: palette.blue600, onAction: palette.white };\nconst dark  = { textPrimary: palette.white, surface: palette.gray900, actionPrimary: palette.blue400, onAction: palette.gray900 };\n```\n\nThese are **semantic tokens**: they say what a colour is for. Light and dark have the same keys with different values."
+          },
+          {
+            "title": "Build the component from semantic tokens only",
+            "body": "```ts\nfunction Button({ label, onPress }) {\n  const t = useTheme();\n  return Pressable({\n    onPress,\n    accessibilityRole: 'button',\n    style: { backgroundColor: t.actionPrimary, padding: space.md, borderRadius: radius.md },\n    children: Text({ style: { color: t.onAction }, children: label }),\n  });\n}\n```\n\n(Written as function calls here; in your code this is JSX.) There is no hex code and no `isDark` check in the component."
+          },
+          {
+            "title": "Switch themes and see what breaks",
+            "body": "Change the theme to `dark`. The button follows with no code change. Anything that didn't switch has a raw colour hiding in it; search for `#` outside the tokens file and you'll find it.\n\nThat search is also your adoption metric: the count of raw colours outside the design system should only go down."
+          }
+        ]
+      }
     },
     "m3-3": {
       "content": "## The problem\n\nA bug ships that crashes checkout for 8% of Android users. Store review takes one to three days, and then users have to update. Meanwhile someone says \"just push an OTA update,\" and someone else asks whether that's allowed, whether it'll break users on the old native build, and what happens if the fix itself is broken. The team has never decided its release strategy, so it's being decided in an incident.\n\n## The idea\n\nA React Native app ships in two layers, and they move at different speeds.\n\n**The native binary** (Swift/Kotlin, native modules, the RN version, permissions, app icon) only changes through a store release: build, review, staged rollout, user update. Days.\n\n**The JS bundle and assets** can be replaced over the air (EAS Update, or CodePush on older setups). Minutes. Allowed by store policy as long as you don't change the app's core purpose or bypass review for new native capabilities.\n\nThe rule that keeps OTA safe is **runtime version compatibility**: an update is only delivered to binaries whose native layer it was built against. In EAS this is the `runtimeVersion` (the `fingerprint` policy derives it from your native dependencies automatically). Bump native code and you get a new runtime, so old binaries never receive JS that expects a native module they don't have.\n\n**What can ship tonight (OTA):** JS bug fixes, copy changes, UI tweaks, feature-flag defaults, new screens that use only existing native modules.\n\n**What can't:** new native modules or SDKs, RN upgrades, new permissions, app config changes (icons, splash, entitlements).\n\nThen the safety net, for both channels:\n\n- **Staged rollouts.** Play Console percentage rollout and App Store phased release for binaries; rollout percentages on EAS Update for bundles. Ship to 5–10%, watch crash-free rate and key funnels, then widen.\n- **Rollback.** OTA: republish the previous update (or roll back the branch) within minutes. Binary: you can halt a staged rollout, but you can't un-ship a version, only ship a fix.\n- **Feature flags** decouple *deploy* from *release*: code ships dark, and the flag turns it on per cohort. A bad feature becomes a flag flip, not a release. Phase 4 goes deeper.\n\n## In practice\n\nA release train most mid-size teams can run:\n\n```\nWeekly (or bi-weekly) store release\n  Mon  branch cut → internal + TestFlight / internal testing track\n  Wed  submit; phased release starts at 1–10%\n  Fri  widen if crash-free ≥ 99.5% and funnels hold\nHotfix path\n  JS-only bug  → EAS Update to the affected runtime, staged 10% → 100% in hours\n  Native bug   → expedited review request + halt the bad rollout\nChannels\n  production / staging / preview branches in EAS Update, mapped to build profiles\n```\n\nWrite the \"can this go OTA?\" check into the PR template: *Does this change touch native code, native dependencies, permissions or app config?* If yes, it's a store release.\n\n## In your world\n\nOwning this is part of being the go-to person for mobile: release cadence, rollout gates, and who can push to production. In interviews, \"how do you ship safely to millions of devices?\" expects the two-layer model, runtime versioning, staged rollouts with explicit metric gates, and the deploy-versus-release distinction. Saying \"we use CodePush\" is not an answer.\n\n## Why it's this way\n\nApp stores review binaries because native code can do anything the OS allows. JavaScript bundles can be swapped over the air because they run inside an already-reviewed binary, and store policies permit it within limits. Runtime versions exist because the bundle and the binary must agree on which native modules exist; a mismatch crashes on launch. Staged rollouts exist because no test suite matches millions of real devices.\n\n## What the agent gets wrong\n\n- **\"Just push an OTA.\"** Agents suggest OTA for changes that touch native code, config or permissions. Ask whether the fingerprint changes.\n- **Hand-set runtime versions.** Generated `app.json` often hard-codes `runtimeVersion: \"1.0.0\"`, so incompatible updates reach old binaries.\n- **No rollout gate.** Release scripts publish straight to production at 100%.\n- **Forgotten old binaries.** API changes proposed without asking which app versions are still in the wild.\n\n## Watch out\n\n- **OTA to a mismatched native runtime** crashes on launch (JS calls a native module that isn't there). Runtime versioning exists to prevent exactly this. Never hand-set it carelessly.\n- **No gate on OTA.** Because it's fast, teams skip staging. A bad OTA reaches 100% of users in minutes. Stage it like a binary.\n- **Forgetting the long tail.** Users stay on old binaries for months. Your API must keep supporting them, and old runtimes stop getting OTA fixes.\n- **Using OTA to dodge review** for substantial new functionality breaks store policy and risks the account.",
@@ -235,7 +281,28 @@
           "url": "https://www.youtube.com/watch?v=DWpcD6bvTRA",
           "why": "A hands-on EAS Update setup, including runtime versions, the part that keeps OTA safe."
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "Three changes: which can ship over the air?",
+        "steps": [
+          {
+            "title": "A typo on the checkout button",
+            "body": "Text lives in the JavaScript bundle. An over-the-air (OTA) update replaces the bundle, so this can reach users in minutes with no store review.\n\nShip it to a preview channel first, check it on a real build, then publish to production."
+          },
+          {
+            "title": "A new camera library",
+            "body": "This adds native code. An installed app doesn't contain that code, and an OTA update can't add it. If the new JavaScript reached an old build, it would call a native module that isn't there and crash.\n\nThis one needs a new build through the stores."
+          },
+          {
+            "title": "A JS change that calls a native method added last week",
+            "body": "The trap. The diff is JavaScript only, so it looks OTA-safe. But users on the build from two weeks ago don't have that native method.\n\n**Runtime versions** are the guard: each build has one, and an update is only delivered to builds with the same runtime version. With the fingerprint policy, the version changes automatically whenever native code changes, so old builds never receive this update."
+          },
+          {
+            "title": "Roll out, watch, roll back",
+            "body": "Publish to a small percentage, watch crash-free sessions for that update, then widen. If something is wrong, republish the previous update; users get the old bundle on next launch.\n\nRollback only fixes JavaScript. If an update wrote bad data to local storage, rolling back the code doesn't undo the data, so migrations need the same care as on a server."
+          }
+        ]
+      }
     },
     "m3-4": {
       "content": "## The problem\n\nThe team has 400 Detox tests that take 50 minutes, fail randomly 1 run in 5, and get re-run until green. Nobody trusts them, so they don't catch regressions. Meanwhile the pricing logic that actually broke last month has no unit tests at all. More tests didn't buy more confidence, because the tests were at the wrong level.\n\n## The idea\n\nEach kind of test buys confidence at a different cost. Put each check at the cheapest level that can catch the bug.\n\n**Unit tests (Jest)** for pure logic: price calculation, date formatting, reducers, the sync engine's retry and backoff rules, permission decisions. Milliseconds each, deterministic, and this is where most of your tests should be. If logic is hard to unit-test, it's usually tangled with UI. Pull it out into a plain function.\n\n**Component and integration tests (React Native Testing Library)** for behaviour: \"typing an invalid email shows an error,\" \"tapping Send adds a pending message,\" \"the list shows an empty state.\" Test what the user sees and does (find by text and role, press, type), not implementation details like state or props. Mock the network at the HTTP layer (MSW) so components run their real data hooks. This layer catches most UI regressions at a fraction of E2E's cost.\n\n**End-to-end tests (Maestro or Detox)** on a real build for a handful of critical journeys: sign up, log in, the core action (send a message, place an order), purchase. These prove the native layer, navigation and real APIs (or a staging backend) work together. Keep them few (often 5–15), fast, and owned. A flaky E2E test gets fixed or deleted within a week.\n\n**Plus the things that aren't tests:** TypeScript strict mode and lint catch whole classes of bugs for free; crash reporting and staged rollouts (Day 17) catch what tests miss in production.\n\nThe shape most mobile teams settle on is closer to a trophy than a pyramid: static checks at the base, a solid layer of unit tests, the most effort in integration tests, and a thin E2E cap.\n\n## In practice\n\n```ts\n// Component test: behaviour, not implementation\ntest('sending a message shows it as pending', async () => {\n  render(ChatScreen, { conversationId: 'c1' });     // with providers in a test wrapper\n  await user.type(screen.getByRole('textbox'), 'hello');\n  await user.press(screen.getByRole('button', { name: 'Send' }));\n  expect(screen.getByText('hello')).toBeOnTheScreen();\n  expect(screen.getByLabelText('pending')).toBeOnTheScreen();\n});\n```\n\n```yaml\n# Maestro E2E: one critical journey, readable by anyone on the team\nappId: com.aswin.rnlab\n---\n- launchApp\n- tapOn: \"Notes\"\n- tapOn: \"New note\"\n- inputText: \"Buy milk\"\n- tapOn: \"Save\"\n- assertVisible: \"Buy milk\"\n```\n\nIn CI: lint + typecheck + unit + component tests on every PR (target under 10 minutes). E2E on merge to main or nightly against a release-like build, with failures assigned to an owner, not re-run.\n\n## In your world\n\nWhen an interviewer asks \"what's your testing strategy?\", the strong answer is a cost model plus numbers: where most tests live and why, how many E2E flows and which ones, how flakiness is handled, and what production safety nets cover the rest. Leads are judged on whether the team *trusts* the suite, because an untrusted suite gets ignored.\n\n## Why it's this way\n\nThe testing pyramid came from an era of slow UI tests. Its point was cost: catch each bug at the cheapest level that can catch it. React Testing Library changed the middle layer by testing behaviour through the DOM (or native tree) instead of component internals, which made integration tests both cheap and meaningful. On mobile, E2E stays expensive because it needs real builds and devices, so its job is narrow: prove the critical journeys work end to end.\n\n## What the agent gets wrong\n\n- **Tests that test the mock.** Agents mock every hook and module, then assert the mock was called. The test passes whatever the code does.\n- **Implementation details.** Generated tests inspect state and props instead of what the user sees.\n- **Snapshot spam.** \"Add tests\" often produces large snapshots nobody reads.\n- **Tests written to pass.** If the agent wrote both the code and the tests, they share its assumptions. Write the critical test cases yourself, or at least the test names, before the agent writes the code.\n- **`sleep` in E2E** to \"fix\" flakiness.\n\n## Watch out\n\n- **Testing implementation details** (state values, internal props) makes tests break on every refactor while missing real bugs. Query by role and text.\n- **Snapshot tests as a strategy.** Large snapshots get updated without being read. Use them sparingly, for small stable output.\n- **Flaky E2E tolerated.** Re-run-until-green teaches the team to ignore failures. Quarantine, fix or delete.\n- **Mocking everything.** A component test with every hook mocked tests nothing. Mock at the network boundary.",
@@ -323,7 +390,28 @@
           "url": "https://www.youtube.com/watch?v=-o-bfIRrg9U",
           "why": "Setting up Maestro and running end-to-end tests on EAS Build."
         }
-      ]
+      ],
+      "walkthrough": {
+        "title": "One feature, three kinds of test",
+        "steps": [
+          {
+            "title": "The logic gets unit tests",
+            "body": "The feature: apply a coupon at checkout. The discount rule is a pure function:\n\n```ts\ntest('percentage coupons never take the total below zero', () => {\n  expect(applyCoupon({ total: 500, coupon: { type: 'percent', value: 120 } })).toBe(0);\n});\n```\n\nFast, no rendering, and it covers the edge cases (expired, zero total, rounding) cheaply. Most of your tests should look like this."
+          },
+          {
+            "title": "The screen gets a component test",
+            "body": "```ts\ntest('shows the discount after applying a code', async () => {\n  await render(CheckoutScreen());\n  await user.type(screen.getByLabelText('Coupon code'), 'SAVE10');\n  await user.press(screen.getByRole('button', { name: 'Apply' }));\n  expect(await screen.findByText('Discount: ₹50')).toBeOnTheScreen();\n});\n```\n\n(In your code the screen is rendered as JSX.) The network is mocked. It finds things the way a user or a screen reader would, by label and role, so a refactor that keeps behaviour keeps the test green."
+          },
+          {
+            "title": "The journey gets one end-to-end flow",
+            "body": "```yaml\nappId: com.example.shop\n---\n- launchApp\n- tapOn: \"Add to cart\"\n- tapOn: \"Checkout\"\n- tapOn: \"Place order\"\n- assertVisible: \"Order placed\"\n```\n\nA Maestro flow on a release build. It is slow and can be flaky, so keep it to the few journeys that must never break: sign in, pay, the core action."
+          },
+          {
+            "title": "Put each bug where it is cheapest to catch",
+            "body": "- Wrong rounding → unit test.\n- Apply button stays disabled → component test.\n- Checkout crashes only in a release build → end-to-end.\n\nWhen a bug escapes, add the test at the lowest level that would have caught it. Reaching for an end-to-end test every time is how suites become slow and ignored."
+          }
+        ]
+      }
     }
   }
 }

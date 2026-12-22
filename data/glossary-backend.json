@@ -1,0 +1,380 @@
+{
+  "terms": [
+    {
+      "term": "access token",
+      "def": "A short-lived token sent with each request to prove who is calling."
+    },
+    {
+      "term": "ACID",
+      "def": "The four guarantees of a transaction: atomic (all or nothing), consistent (rules hold), isolated (concurrent work doesn't interfere), durable (committed data survives a crash)."
+    },
+    {
+      "term": "anon key",
+      "def": "The public Supabase key that apps ship with. It can only do what row-level security allows."
+    },
+    {
+      "term": "cache invalidation",
+      "def": "Removing or updating a cached value when the underlying data changes.",
+      "aliases": [
+        "invalidate",
+        "invalidation"
+      ]
+    },
+    {
+      "term": "cache-aside",
+      "def": "A caching pattern: look in the cache first; on a miss, read the database and store the answer in the cache."
+    },
+    {
+      "term": "CDN",
+      "def": "A network of servers that keeps copies of files close to users so downloads are faster."
+    },
+    {
+      "term": "CI",
+      "def": "Automatically building and testing every change before it can be merged.",
+      "aliases": [
+        "continuous integration"
+      ]
+    },
+    {
+      "term": "connection pool",
+      "def": "A set of open database connections that requests borrow and return, instead of opening a new one each time."
+    },
+    {
+      "term": "constraint",
+      "def": "A rule the database enforces on every write, such as NOT NULL, UNIQUE or CHECK.",
+      "aliases": [
+        "constraints"
+      ]
+    },
+    {
+      "term": "container",
+      "def": "A running instance of an image: your program with everything it needs, isolated from the host machine.",
+      "aliases": [
+        "containers"
+      ]
+    },
+    {
+      "term": "cursor",
+      "def": "A marker for \"where I got to\" in a list. The next page is everything after that marker, which stays correct when new rows arrive.",
+      "aliases": [
+        "cursor pagination"
+      ]
+    },
+    {
+      "term": "dead-letter queue",
+      "def": "Where a job or message goes after failing too many times, so a person can inspect it.",
+      "aliases": [
+        "DLQ",
+        "dead letter"
+      ]
+    },
+    {
+      "term": "dependency injection",
+      "def": "A class declares what it needs, and the framework creates those things and passes them in."
+    },
+    {
+      "term": "DNS",
+      "def": "The system that turns a name like api.example.com into the IP address of a server."
+    },
+    {
+      "term": "Docker image",
+      "def": "A packaged, read-only snapshot of a program and its dependencies, from which containers are started."
+    },
+    {
+      "term": "DTO",
+      "def": "Data transfer object: an explicit description of the fields a request accepts or a response returns."
+    },
+    {
+      "term": "environment variable",
+      "def": "A setting passed to a program from outside its code, such as a database address or a secret key.",
+      "aliases": [
+        "environment variables",
+        "env var"
+      ]
+    },
+    {
+      "term": "EXPLAIN ANALYZE",
+      "def": "A command that runs a query and shows how the database executed it and how long each step took.",
+      "aliases": [
+        "EXPLAIN"
+      ]
+    },
+    {
+      "term": "exponential backoff",
+      "def": "Waiting longer after each failed attempt (1s, 2s, 4s and so on) before retrying.",
+      "aliases": [
+        "backoff"
+      ]
+    },
+    {
+      "term": "fan-out",
+      "def": "Copying one event to many recipients, such as delivering a post to every follower's feed.",
+      "aliases": [
+        "fan out"
+      ]
+    },
+    {
+      "term": "foreign key",
+      "def": "A column that must match a row in another table. The database refuses values that point at nothing.",
+      "aliases": [
+        "foreign keys"
+      ]
+    },
+    {
+      "term": "GIN index",
+      "def": "An index type suited to values with many parts, such as JSONB documents and full-text search.",
+      "aliases": [
+        "GIN"
+      ]
+    },
+    {
+      "term": "graceful shutdown",
+      "def": "Stopping a server by refusing new requests and letting the ones in progress finish before exiting."
+    },
+    {
+      "term": "health check",
+      "def": "An endpoint a platform calls to learn whether an instance is alive and whether it can take traffic.",
+      "aliases": [
+        "readiness"
+      ]
+    },
+    {
+      "term": "IAM",
+      "def": "AWS's system for defining who or what may perform which actions on which resources."
+    },
+    {
+      "term": "idempotency key",
+      "def": "An ID the client attaches to a request so the server can recognise a retry and avoid doing the same thing twice.",
+      "aliases": [
+        "idempotency keys"
+      ]
+    },
+    {
+      "term": "idempotent",
+      "def": "Safe to repeat: sending the request twice leaves the same result as sending it once."
+    },
+    {
+      "term": "index",
+      "def": "A sorted structure the database keeps alongside a table so it can find rows without reading all of them.",
+      "aliases": [
+        "indexes"
+      ]
+    },
+    {
+      "term": "INNER JOIN",
+      "def": "Combines rows from two tables and keeps only the pairs that match."
+    },
+    {
+      "term": "job queue",
+      "def": "A list of work to be done later by a separate worker process, so the request can return quickly.",
+      "aliases": [
+        "queue"
+      ]
+    },
+    {
+      "term": "JSONB",
+      "def": "Postgres's binary JSON column type. It can be queried and indexed."
+    },
+    {
+      "term": "JWT",
+      "def": "A signed token carrying claims such as the user id and an expiry. Anyone can read it; only the issuer can create a valid one.",
+      "aliases": [
+        "JSON Web Token"
+      ]
+    },
+    {
+      "term": "LEFT JOIN",
+      "def": "Combines rows from two tables and keeps every row from the first, filling in NULL where the second has no match."
+    },
+    {
+      "term": "mass assignment",
+      "def": "A bug where the server copies every field the client sent into the database, letting a caller set fields they shouldn't."
+    },
+    {
+      "term": "middleware",
+      "def": "A function that runs on a request before (or around) the route handler: logging, auth, parsing, validation."
+    },
+    {
+      "term": "migration",
+      "def": "A versioned file of SQL that changes the database schema. Every environment runs the same files in the same order.",
+      "aliases": [
+        "migrations"
+      ]
+    },
+    {
+      "term": "multi-tenancy",
+      "def": "One system serving several separate customers, each of whom must only ever see their own data.",
+      "aliases": [
+        "multi-tenant"
+      ]
+    },
+    {
+      "term": "NestJS guard",
+      "def": "In NestJS, a class that decides whether a request may proceed, typically used for authentication and roles."
+    },
+    {
+      "term": "ORM",
+      "def": "A library that lets you describe tables and write queries in your programming language instead of raw SQL."
+    },
+    {
+      "term": "p95",
+      "def": "The value that 95% of measurements are at or below. It describes the slow requests an average hides."
+    },
+    {
+      "term": "presence",
+      "def": "Knowing which users are currently connected."
+    },
+    {
+      "term": "presigned URL",
+      "def": "A temporary link that grants one specific action on one object in storage, without sharing credentials.",
+      "aliases": [
+        "presigned URLs"
+      ]
+    },
+    {
+      "term": "primary key",
+      "def": "The column (or columns) that uniquely identifies each row in a table."
+    },
+    {
+      "term": "rate limit",
+      "def": "A cap on how many requests a client may make in a period of time.",
+      "aliases": [
+        "rate limiting",
+        "rate limits"
+      ]
+    },
+    {
+      "term": "RBAC",
+      "def": "Deciding what someone may do from the role they hold, such as viewer, member or admin.",
+      "aliases": [
+        "role-based access control"
+      ]
+    },
+    {
+      "term": "recursive CTE",
+      "def": "A query that refers to its own result, used to walk trees such as folders inside folders.",
+      "aliases": [
+        "CTE"
+      ]
+    },
+    {
+      "term": "refresh token",
+      "def": "A longer-lived token used only to get a new access token."
+    },
+    {
+      "term": "request body",
+      "def": "The data sent with a request, usually JSON."
+    },
+    {
+      "term": "RLS policy",
+      "def": "One row-level security rule: which operation it covers and the condition a row must meet."
+    },
+    {
+      "term": "row lock",
+      "def": "A hold on specific rows that makes other transactions wait before changing them.",
+      "aliases": [
+        "FOR UPDATE"
+      ]
+    },
+    {
+      "term": "row-level security",
+      "def": "Rules inside Postgres that decide, per row, who may read or change it. With it on and no rules written, nobody sees anything.",
+      "aliases": [
+        "RLS",
+        "row level security"
+      ]
+    },
+    {
+      "term": "runbook",
+      "def": "Written steps for handling a known kind of incident."
+    },
+    {
+      "term": "sequential scan",
+      "def": "Reading every row of a table to find the ones that match. Fine for small tables, slow for large ones.",
+      "aliases": [
+        "Seq Scan"
+      ]
+    },
+    {
+      "term": "service role key",
+      "def": "The Supabase key that bypasses row-level security. For servers only; never ship it in an app.",
+      "aliases": [
+        "service role"
+      ]
+    },
+    {
+      "term": "status code",
+      "def": "The three-digit number at the start of an HTTP response saying how the request went: 2xx worked, 4xx the client's mistake, 5xx the server's.",
+      "aliases": [
+        "status codes"
+      ]
+    },
+    {
+      "term": "structured logging",
+      "def": "Writing each log entry as an object with named fields, so logs can be filtered and searched by field.",
+      "aliases": [
+        "structured logger",
+        "structured logs"
+      ]
+    },
+    {
+      "term": "TCP",
+      "def": "The protocol that gives two machines a reliable, ordered connection to send bytes over."
+    },
+    {
+      "term": "TLS",
+      "def": "The encryption layer under HTTPS. It keeps the traffic private and proves the server is who it claims to be."
+    },
+    {
+      "term": "token bucket",
+      "def": "A rate-limiting method: each request spends a token, and tokens refill at a steady rate, which allows short bursts."
+    },
+    {
+      "term": "transaction",
+      "def": "A group of statements that either all take effect or none do.",
+      "aliases": [
+        "transactions"
+      ]
+    },
+    {
+      "term": "trigger",
+      "def": "A function the database runs automatically when rows in a table are inserted, updated or deleted.",
+      "aliases": [
+        "triggers"
+      ]
+    },
+    {
+      "term": "tsvector",
+      "def": "Postgres's search-ready form of a piece of text: its words reduced to roots, with their positions."
+    },
+    {
+      "term": "TTL",
+      "def": "How long a cached value is kept before it expires.",
+      "aliases": [
+        "time to live"
+      ]
+    },
+    {
+      "term": "visibility timeout",
+      "def": "In SQS, how long a received message stays hidden from other consumers. If it isn't deleted in time, it is delivered again."
+    },
+    {
+      "term": "WebSocket",
+      "def": "A connection that stays open so the server and client can both send messages at any time.",
+      "aliases": [
+        "WebSockets"
+      ]
+    },
+    {
+      "term": "worker",
+      "def": "A process that takes jobs from a queue and runs them.",
+      "aliases": [
+        "workers"
+      ]
+    },
+    {
+      "term": "Zod",
+      "def": "A library for describing the shape of data and checking real values against it at run time."
+    }
+  ]
+}

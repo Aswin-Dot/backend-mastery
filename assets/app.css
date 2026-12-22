@@ -1171,7 +1171,9 @@ input:focus, textarea:focus { outline: none; border-color: var(--amber-dim); }
 .watch__why { margin: 0.4rem 0 0 3rem; color: var(--ink-2); font-size: 0.9rem; }
 
 .walk .prose, .hints .prose, .aid .prose { max-width: none; }
-.walk__steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.walk__steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.walk__step, .hint, .hint__level { min-width: 0; }
+.walk pre, .hints pre { max-width: 100%; overflow-x: auto; }
 .walk__step {
   border: 1px solid var(--ridge);
   border-left: 3px solid var(--phase, var(--amber));
@@ -1277,3 +1279,8 @@ input:focus, textarea:focus { outline: none; border-color: var(--amber-dim); }
 .demo__row { height: 0.9rem; border-radius: 1px; background: var(--ridge); }
 .demo__row--read { background: var(--amber); }
 .demo__row--hit { background: var(--moss); }
+
+/* long unbroken code in tasks, quiz options and hints must wrap on narrow screens */
+.task__label, .q__stem, .q__opts, .opt, .hint__todo, .watch li { overflow-wrap: anywhere; min-width: 0; }
+.finish__row { flex-wrap: wrap; }
+.finish__row .btn { max-width: 100%; white-space: normal; text-align: left; }
